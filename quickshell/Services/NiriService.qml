@@ -59,6 +59,8 @@ Singleton {
     property int _frameTransitionRevision: 0
     property int _awaitingLayoutReloadRevision: 0
     property string _lastGeneratedAlttabContent: ""
+    property string _lastGeneratedLayoutContent: ""
+    property string _lastGeneratedInputContent: ""
     readonly property bool frameLayoutReady: _layoutAppliedRevision >= _frameTransitionRevision
 
     // dms/layout.kdl is the source of truth for xray; parsed once before the first regeneration
@@ -1369,12 +1371,18 @@ window-rule {
         const configPath = niriDmsDir + "/layout.kdl";
         const alttabPath = niriDmsDir + "/alttab.kdl";
 
-        writeConfigProcess.configContent = configContent;
-        writeConfigProcess.configPath = configPath;
-        writeConfigProcess.requestRevision = _layoutRequestRevision;
-        writeConfigProcess.command = ["sh", "-c", replaceFileCommand(configPath, configContent)];
-        _awaitingLayoutReloadRevision = Math.max(_awaitingLayoutReloadRevision, _layoutRequestRevision);
-        writeConfigProcess.running = true;
+        const needsFrameAck = _frameTransitionRevision > _layoutAppliedRevision;
+        if (needsFrameAck || _lastGeneratedLayoutContent !== configContent) {
+            _lastGeneratedLayoutContent = configContent;
+            writeConfigProcess.configContent = configContent;
+            writeConfigProcess.configPath = configPath;
+            writeConfigProcess.requestRevision = _layoutRequestRevision;
+            writeConfigProcess.command = ["sh", "-c", replaceFileCommand(configPath, configContent)];
+            _awaitingLayoutReloadRevision = Math.max(_awaitingLayoutReloadRevision, _layoutRequestRevision);
+            writeConfigProcess.running = true;
+        } else {
+            _layoutAppliedRevision = Math.max(_layoutAppliedRevision, _layoutRequestRevision);
+        }
 
         if (_lastGeneratedAlttabContent !== alttabContent) {
             _lastGeneratedAlttabContent = alttabContent;
@@ -1974,6 +1982,9 @@ window-rule {
         const niriDmsDir = configDir + "/niri/dms";
         const inputPath = niriDmsDir + "/input.kdl";
 
+        if (_lastGeneratedInputContent === inputContent)
+            return;
+        _lastGeneratedInputContent = inputContent;
         writeInputProcess.inputContent = inputContent;
         writeInputProcess.inputPath = inputPath;
         writeInputProcess.command = ["sh", "-c", replaceFileCommand(inputPath, inputContent)];

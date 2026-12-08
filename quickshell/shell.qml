@@ -65,7 +65,7 @@ ShellRoot {
 
             Loader {
                 active: SettingsData.blurredWallpaperLayer && CompositorService.isNiri
-                asynchronous: false
+                asynchronous: true
                 sourceComponent: BlurredWallpaperBackground {}
             }
         }
