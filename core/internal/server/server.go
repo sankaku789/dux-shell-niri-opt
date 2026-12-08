@@ -7,6 +7,7 @@ import (
 	"runtime/debug"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/duxlabs-dev/dux-go/ipc"
@@ -577,13 +578,28 @@ func getCapabilities() Capabilities {
 		caps = append(caps, "files")
 	}
 
-	caps = append(caps, niriCapabilities()...)
+	caps = append(caps, currentNiriCapabilities()...)
 
 	return Capabilities{Capabilities: caps}
 }
 
 // Probed once per process, so these never change after the first getServerInfo.
 var niriCapabilities = config.NiriCapabilities
+
+var (
+	niriCapsAsync atomic.Bool
+	niriCapsCache atomic.Pointer[[]string]
+)
+
+func currentNiriCapabilities() []string {
+	if !niriCapsAsync.Load() {
+		return niriCapabilities()
+	}
+	if caps := niriCapsCache.Load(); caps != nil {
+		return *caps
+	}
+	return nil
+}
 
 func getServerInfo() ServerInfo {
 	return ServerInfo{
@@ -1300,6 +1316,7 @@ func (s *Server) Serve(printDocs bool) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+
 	serveErrChan := make(chan error, 1)
 	go func() {
 		serveErrChan <- s.ipc.Serve(ctx)
@@ -1575,8 +1592,11 @@ func (s *Server) Serve(printDocs bool) error {
 		}
 	}()
 
+	niriCapsAsync.Store(true)
 	go func() {
-		if len(niriCapabilities()) > 0 {
+		caps := niriCapabilities()
+		niriCapsCache.Store(&caps)
+		if len(caps) > 0 {
 			notifyCapabilityChange()
 		}
 	}()
