@@ -1,106 +1,106 @@
-# DMS Quickshell Interface
+# DMS Quickshell インターフェース
 
-QML-based desktop shell interface for Dux Modular Shell providing panels, widgets, and overlays.
+Dux Modular Shell のパネル、ウィジェット、オーバーレイを提供するQMLベースのデスクトップシェルインターフェースです。
 
-**See [root README](../README.md) for project overview and installation.**
+**プロジェクト概要とインストール手順は [ルート README](../README.md) を参照してください。**
 
-## Architecture
+## アーキテクチャ
 
-**Modular QML Structure**
-- `Modules/` - UI components (panels, widgets, overlays)
-- `Services/` - System integration singletons (audio, network, bluetooth)
-- `Widgets/` - Reusable UI controls
-- `Common/` - Shared resources and themes
+**モジュラーQML構造**
+- `Modules/` - UIコンポーネント（パネル、ウィジェット、オーバーレイ）
+- `Services/` - システム連携シングルトン（オーディオ、ネットワーク、Bluetooth）
+- `Widgets/` - 再利用可能なUIコントロール
+- `Common/` - 共通リソースとテーマ
 
-**Technology Stack**
-- [Quickshell](https://quickshell.org/) - QML-based shell framework
-- Qt/QtQuick - UI rendering and controls
-- Material Design 3 - Design system and theming
+**技術スタック**
+- [Quickshell](https://quickshell.org/) - QMLベースのシェルフレームワーク
+- Qt / QtQuick - UIレンダリングおよびコントロール
+- Material Design 3 - デザインシステムとテーマ設計
 
-## Development
+## 開発
 
-**Run the shell:**
+**シェルの起動:**
 ```bash
 dms qs -p quickshell/
 ```
 
-**Code formatting:**
+**コードフォーマット・静的解析:**
 ```bash
 qmlfmt -t 4 -i 4 -b 250 -w path/to/file.qml
-make lint-qml  # Run from repo root; writes quickshell/.qmlls.ini with `dms qs tooling`, no running shell needed
-               # UPSTREAM=1 checks against upstream quickshell instead of dux-qt-base's types.
-               # Uses Qt 6 qmllint. Override path with QMLLINT=/path/to/qmllint if needed.
-               # Auto-detects `qmllint6`, Fedora's `qmllint-qt6`, `/usr/lib/qt6/bin/qmllint`, then `qmllint`.
+make lint-qml  # リポジトリルートから実行。`dms qs tooling` で quickshell/.qmlls.ini を生成（シェル起動不要）
+               # UPSTREAM=1 を指定すると dux-qt-base ではなく上流 quickshell の型で検証。
+               # Qt 6 の qmllint を使用。必要なら QMLLINT=/path/to/qmllint でパスを指定可能。
+               # `qmllint6`、Fedoraの `qmllint-qt6`、`/usr/lib/qt6/bin/qmllint`、`qmllint` の順に自動検出。
 ```
 
-## Components
+## コンポーネント
 
-**Panels & Bars**
-- `Modules/TopBar/` - Multi-monitor status bars with workspace switching
-- `Modules/DBar/` - Customizable widget bar with plugin support
-- `Modules/Dock/` - Application dock with window management
+**パネル・バー**
+- `Modules/TopBar/` - ワークスペース切替機能付きマルチモニタステータスバー
+- `Modules/DBar/` - プラグイン対応のカスタマイズ可能なウィジェットバー
+- `Modules/Dock/` - ウィンドウ管理機能付きアプリケーションドック
 
-**System Controls**
-- `Modules/ControlCenter/` - WiFi, Bluetooth, audio, display settings
-- `Modules/Notifications/` - Notification center with popups
+**システムコントロール**
+- `Modules/ControlCenter/` - Wi-Fi、Bluetooth、オーディオ、ディスプレイ設定
+- `Modules/Notifications/` - ポップアップ対応の通知センター
 
-**Overlays**
-- `Modules/Spotlight/` - Application and file launcher
-- `Modules/Overview/` - Workspace overview
-- `Modules/Lock/` - Screen lock system
+**オーバーレイ**
+- `Modules/Spotlight/` - アプリケーション・ファイルランチャー
+- `Modules/Overview/` - ワークスペースオーバービュー
+- `Modules/Lock/` - 画面ロックシステム
 
-**Utilities**
-- `Modules/ProcessList/` - System monitoring and process management
-- `Modules/Calendar/` - Calendar widget with event sync
-- `Modules/Weather/` - Weather display
+**ユーティリティ**
+- `Modules/ProcessList/` - システム監視とプロセス管理
+- `Modules/Calendar/` - イベント同期対応カレンダーウィジェット
+- `Modules/Weather/` - 天気表示
 
-## Services
+## サービス
 
-Singletons providing system integration:
+システム連携を提供するシングルトン群です。
 
-**Media & Audio**
-- `AudioService` - PipeWire/PulseAudio volume and device control
-- `MprisController` - Media player integration
+**メディア・オーディオ**
+- `AudioService` - PipeWire / PulseAudio の音量・デバイス制御
+- `MprisController` - メディアプレイヤー連携
 
-**Network**
-- `NetworkService` - NetworkManager WiFi control
-- `BluetoothService` - BlueZ Bluetooth management
+**ネットワーク**
+- `NetworkService` - NetworkManager によるWi-Fi制御
+- `BluetoothService` - BlueZ によるBluetooth管理
 
-**Display**
-- `DisplayService` - Brightness control and night mode
-- `WallpaperService` - Wallpaper management and effects
+**ディスプレイ**
+- `DisplayService` - 輝度調整およびナイトモード
+- `WallpaperService` - 壁紙管理とエフェクト
 
-**System**
-- `BatteryService` - Battery status and power profiles
-- `IdleService` - Idle detection and inhibit locks
-- `ClipboardService` - Clipboard history with images
-- `DgopService` - System metrics (CPU, RAM, GPU)
+**システム**
+- `BatteryService` - バッテリー状態と電源プロファイル
+- `IdleService` - アイドル検出とスリープ抑止ロック
+- `ClipboardService` - 画像対応クリップボード履歴
+- `DgopService` - システムメトリクス（CPU、RAM、GPU）
 
-**Integration**
-- `NiriService` - Niri workspace integration
-- `HyprlandService` - Hyprland workspace integration
-- `PluginService` - Plugin discovery and lifecycle
+**コンポジタ・拡張連携**
+- `NiriService` - niri ワークスペース連携
+- `HyprlandService` - Hyprland ワークスペース連携
+- `PluginService` - プラグイン検出とライフサイクル管理
 
-## Widgets
+## ウィジェット
 
-Reusable Material Design 3 components from the shared library (`qs.DCommon.Widgets`):
+共有ライブラリ（`qs.DCommon.Widgets`）から提供される再利用可能な Material Design 3 コンポーネント群です。
 
-- `DIcon` - Icon component with Material font
-- `DSlider` - Enhanced slider with animations
-- `DToggle` - Toggle switch component
-- `DTabBar` - Tab bar implementation
-- `DGridView` - Grid layout with adaptive columns
-- `DListView` - Scrollable list view
-- `DTextField` - Text input with validation
-- `DDropdown` - Dropdown selection
-- `DPopout` - Base for overlay components
-- `StateLayer` - Material interaction states
+- `DIcon` - Materialフォント対応アイコンコンポーネント
+- `DSlider` - アニメーション付き拡張スライダー
+- `DToggle` - トグルスイッチコンポーネント
+- `DTabBar` - タブバー実装
+- `DGridView` - 可変カラム対応グリッドレイアウト
+- `DListView` - スクロール可能なリストビュー
+- `DTextField` - バリデーション付きテキスト入力
+- `DDropdown` - ドロップダウン選択
+- `DPopout` - オーバーレイコンポーネントの基底クラス
+- `StateLayer` - Materialインタラクション状態レイヤー
 
-## Theming
+## テーマ機能
 
-**Dynamic Color Schemes**
+**ダイナミックカラースキーム**
 
-Wallpaper-based theming using [matugen](https://github.com/InioX/matugen):
+[matugen](https://github.com/InioX/matugen) を用いた壁紙ベースのテーマ生成に対応しています。
 
 ```qml
 import qs.Common
@@ -111,42 +111,42 @@ Rectangle {
 }
 ```
 
-Theme singleton provides Material Design 3 color system, spacing, fonts, and elevation.
+`Theme` シングルトンは Material Design 3 のカラーシステム、スペーシング、フォント、エレベーションを提供します。
 
-**Application Themes**
+**アプリケーションテーマ**
 
-Templates in `scripts/templates/` generate themes for:
-- GTK 3/4
-- Qt5/Qt6
-- Alacritty, Kitty, Ghostty, Foot, Wezterm terminals
+`scripts/templates/` のテンプレートにより、以下のアプリ向けテーマを生成します。
+- GTK 3 / 4
+- Qt5 / Qt6
+- Alacritty、Kitty、Ghostty、Foot、WezTerm ターミナル
 - Neovim
-- VSCode/VSCodium
+- VSCode / VSCodium
 - Firefox
 
-## Multi-Monitor Support
+## マルチモニタ対応
 
-Per-monitor panel instances using Quickshell `Variants`:
+Quickshell の `Variants` を使い、モニタごとにパネルインスタンスを生成します。
 
 ```qml
 Variants {
     model: Quickshell.screens
     PanelWindow {
         screen: modelData
-        // Per-screen configuration
+        // スクリーンごとの設定
     }
 }
 ```
 
-Workspace switchers adapt to compositor (Niri/Hyprland).
+ワークスペーススイッチャーは使用中のコンポジタ（niri / Hyprland 等）に自動適応します。
 
-## Plugin System
+## プラグインシステム
 
-External plugins in `~/.config/dms/plugins/`:
+外部プラグインは `~/.config/dms/plugins/` に配置されます。
 
-**Widget plugins** - UI components in DankBar
-**Daemon plugins** - Background processes without UI
+**ウィジェットプラグイン** - DankBar 内に表示されるUIコンポーネント
+**デーモンプラグイン** - UIを持たないバックグラウンドプロセス
 
-Plugin manifest (`plugin.json`):
+プラグインマニフェスト（`plugin.json`）の例:
 ```json
 {
     "id": "pluginId",
@@ -159,15 +159,15 @@ Plugin manifest (`plugin.json`):
 }
 ```
 
-Plugins access `pluginService` for persistent data:
+プラグインは `pluginService` を通じて永続データにアクセスできます。
 ```qml
 pluginService.savePluginData("pluginId", "key", value)
 pluginService.loadPluginData("pluginId", "key", defaultValue)
 ```
 
-## IPC Integration
+## IPC 連携
 
-Backend IPC socket communication:
+バックエンドIPCソケットとの通信例:
 
 ```qml
 import Quickshell.Io
@@ -178,11 +178,11 @@ Process {
 }
 ```
 
-Common IPC commands exposed through services for reactive property bindings.
+主要なIPCコマンドは各サービス経由でリアクティブなプロパティバインディングとして公開されています。
 
-## Code Conventions
+## コーディング規約
 
-**Component Structure:**
+**コンポーネント構成:**
 ```qml
 import QtQuick
 import Quickshell
@@ -200,7 +200,7 @@ Item {
 }
 ```
 
-**Services (Singletons):**
+**サービス（シングルトン）:**
 ```qml
 import QtQuick
 import Quickshell
@@ -217,16 +217,16 @@ Singleton {
 }
 ```
 
-**Guidelines:**
-- Use `Theme.propertyName` for consistent styling
-- Bind directly to service properties for reactivity
-- Use `DIcon` for all icons
-- Implement feature detection and graceful degradation
-- 4-space indentation, no unnecessary comments
+**ガイドライン:**
+- 一貫したスタイリングのため `Theme.propertyName` を使用する
+- リアクティブな更新のためサービスプロパティに直接バインドする
+- アイコンにはすべて `DIcon` を使用する
+- 機能検出とグレースフルデグラデーションを実装する
+- インデントはスペース4つ、不要なコメントは書かない
 
-## Translation
+## 翻訳
 
-Internationalization using POEditor:
+POEditor を使用した国際化に対応しています。
 
 ```bash
 export POEDITOR_API_TOKEN="token"
@@ -234,8 +234,8 @@ export POEDITOR_PROJECT_ID="id"
 python3 scripts/i18nsync.py sync
 ```
 
-Pre-commit hook checks translation sync status.
+pre-commit フックで翻訳の同期状態がチェックされます。
 
-## License
+## ライセンス
 
-MIT License - See [LICENSE](../LICENSE) for details.
+MIT License - 詳細は [LICENSE](../LICENSE) を参照してください。

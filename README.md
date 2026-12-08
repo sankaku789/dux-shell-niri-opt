@@ -5,9 +5,9 @@
     <img src="assets/duxlogo.svg" alt="Dux Modular Shell" width="200">
   </a>
 
-### A modern desktop shell for Wayland
+### Wayland向けモダン・デスクトップシェル
 
-Built with [Quickshell](https://quickshell.org/) and [Go](https://go.dev/), running on [dux-qt-base](https://github.com/duxlabs-dev/dux-qt-base)
+[Quickshell](https://quickshell.org/) と [Go](https://go.dev/) で構築され、[dux-qt-base](https://github.com/duxlabs-dev/dux-qt-base) 上で動作します
 
 [![Documentation](https://img.shields.io/badge/docs-duxlabs.dev-9ccbfb?style=for-the-badge&labelColor=101418)](https://duxlabs.dev/docs)
 [![GitHub stars](https://img.shields.io/github/stars/duxlabs-dev/dux-shell?style=for-the-badge&labelColor=101418&color=ffd700)](https://github.com/duxlabs-dev/dux-shell/stargazers)
@@ -20,31 +20,31 @@ Built with [Quickshell](https://quickshell.org/) and [Go](https://go.dev/), runn
 
 </div>
 
-Dux Modular Shell (DMS) is a complete desktop shell for [niri](https://github.com/YaLTeR/niri), [Hyprland](https://hyprland.org/), [MangoWC](https://github.com/DreamMaoMao/mangowc), [Sway](https://swaywm.org), [labwc](https://labwc.github.io/), [Scroll](https://github.com/dawsers/scroll), [Miracle WM](https://github.com/miracle-wm-org/miracle-wm), and other Wayland compositors. It replaces waybar, swaylock, swayidle, mako, fuzzel, polkit, and everything else you'd normally stitch together to make a desktop.
+Dux Modular Shell（DMS）は、[niri](https://github.com/YaLTeR/niri)、[Hyprland](https://hyprland.org/)、[MangoWC](https://github.com/DreamMaoMao/mangowc)、[Sway](https://swaywm.org)、[labwc](https://labwc.github.io/)、[Scroll](https://github.com/dawsers/scroll)、[Miracle WM](https://github.com/miracle-wm-org/miracle-wm) などのWaylandコンポジタ向けフル機能デスクトップシェルです。通常デスクトップ構築のために組み合わせる waybar、swaylock、swayidle、mako、fuzzel、polkit などを1つに統合して置き換えます。
 
-## Repository Structure
+## リポジトリ構成
 
-This is a monorepo containing both the shell interface and the core backend services:
+シェルUIとコアバックエンドサービスの両方を含むモノレポ構成です。
 
 ```
 dux-shell/
-├── quickshell/         # QML-based shell interface
-│   ├── Modules/        # UI components (panels, widgets, overlays)
-│   ├── Services/       # System integration (audio, network, bluetooth)
-│   ├── Widgets/        # Reusable UI controls
-│   └── Common/         # Shared resources and themes
-├── core/               # Go backend and CLI
-│   ├── cmd/            # dms CLI and duxinstall binaries
-│   ├── internal/       # System integration, IPC, distro support
-│   └── pkg/            # Shared packages
-├── distro/             # Distribution packaging
-│   ├── fedora/         # Fedora RPM specs
-│   ├── debian/         # Debian packaging
-│   └── nix/            # NixOS/home-manager modules
-└── flake.nix           # Nix flake for declarative installation
+├── quickshell/         # QMLベースのシェルUI
+│   ├── Modules/        # UIコンポーネント（パネル、ウィジェット、オーバーレイ）
+│   ├── Services/       # システム連携（オーディオ、ネットワーク、Bluetooth）
+│   ├── Widgets/        # 再利用可能なUIコントロール
+│   └── Common/         # 共通リソース・テーマ
+├── core/               # Go製バックエンドとCLI
+│   ├── cmd/            # dms CLI および duxinstall バイナリ
+│   ├── internal/       # システム連携、IPC、ディストリビューション対応
+│   └── pkg/            # 共通パッケージ
+├── distro/             # ディストリビューション向けパッケージング
+│   ├── fedora/         # Fedora RPM spec
+│   ├── debian/         # Debianパッケージング
+│   └── nix/            # NixOS / home-manager モジュール
+└── flake.nix           # 宣言的インストール用 Nix flake
 ```
 
-## See it in Action
+## 動作イメージ
 
 <div align="center">
 
@@ -52,123 +52,121 @@ https://github.com/user-attachments/assets/d310418b-cc44-4ace-ac0d-2fc0c851291d
 
 </div>
 
-<details><summary><strong>More Screenshots</strong></summary>
+<details><summary><strong>その他のスクリーンショット</strong></summary>
 
 <div align="center">
 
-<img src="https://github.com/user-attachments/assets/203a9678-c3b7-4720-bb97-853a511ac5c8" width="600" alt="Desktop" />
+<img src="https://github.com/user-attachments/assets/203a9678-c3b7-4720-bb97-853a511ac5c8" width="600" alt="デスクトップ" />
 
-<img src="https://github.com/user-attachments/assets/a937cf35-a43b-4558-8c39-5694ff5fcac4" width="600" alt="Dashboard" />
+<img src="https://github.com/user-attachments/assets/a937cf35-a43b-4558-8c39-5694ff5fcac4" width="600" alt="ダッシュボード" />
 
-<img src="https://github.com/user-attachments/assets/2da00ea1-8921-4473-a2a9-44a44535a822" width="450" alt="Launcher" />
+<img src="https://github.com/user-attachments/assets/2da00ea1-8921-4473-a2a9-44a44535a822" width="450" alt="ランチャー" />
 
-<img src="https://github.com/user-attachments/assets/732c30de-5f4a-4a2b-a995-c8ab656cecd5" width="600" alt="Control Center" />
+<img src="https://github.com/user-attachments/assets/732c30de-5f4a-4a2b-a995-c8ab656cecd5" width="600" alt="コントロールセンター" />
 
 </div>
 
 </details>
 
-## Installation
+## インストール
 
 ```bash
 curl -fsSL https://install.duxlabs.dev | sh
 ```
 
-One command installs DMS and all dependencies on Arch, Fedora, Debian, Ubuntu, openSUSE, or Gentoo.
+Arch、Fedora、Debian、Ubuntu、openSUSE、Gentoo で、コマンド1つでDMSとすべての依存関係をインストールできます。
 
-**FreeBSD:** native support is included in-tree; see [distro/freebsd/README.md](distro/freebsd/README.md) for supported integrations and setup notes.
+**FreeBSD:** リポジトリ内にネイティブサポートが含まれています。対応機能やセットアップ手順は [distro/freebsd/README.md](distro/freebsd/README.md) を参照してください。
 
-**[Manual installation guide](https://duxlabs.dev/docs/dms/installation)**
+**[手動インストールガイド](https://duxlabs.dev/docs/dms/installation)**
 
-## Features
+## 主な機能
 
-**Dynamic Theming**
-Wallpaper-based color schemes that automatically theme GTK, Qt, terminals, editors (vscode, vscodium), and more using [matugen](https://github.com/InioX/matugen) and dank16.
+**ダイナミックテーマ**
+[matugen](https://github.com/InioX/matugen) と dank16 を使用し、壁紙に基づいた配色で GTK、Qt、ターミナル、エディタ（VSCode / VSCodium）などを自動的にテーマ適用します。
 
-**System Monitoring**
-Real-time CPU, RAM, GPU metrics and temperatures built into the dms daemon (powered by [dgop](https://github.com/duxlabs-dev/dux-gop)). Process list with search and management.
+**システム監視**
+`dms` デーモン内蔵のリアルタイム CPU・RAM・GPU メトリクスおよび温度監視（[dgop](https://github.com/duxlabs-dev/dux-gop) ベース）。検索・管理機能付きプロセス一覧も備えています。
 
-**Powerful Launcher**
-Spotlight-style search for applications, files ([dsearch](https://github.com/duxlabs-dev/dux-search)), emojis, running windows, calculator, and commands. Extensible with plugins.
+**高機能ランチャー**
+アプリケーション、ファイル（[dsearch](https://github.com/duxlabs-dev/dux-search)）、絵文字、起動中ウィンドウ、電卓、コマンドをSpotlight風に検索できます。プラグインで拡張可能です。
 
-**Control Center**
-Unified interface for network, Bluetooth, audio devices, display settings, and night mode.
+**コントロールセンター**
+ネットワーク、Bluetooth、オーディオデバイス、ディスプレイ設定、ナイトモードを一元管理できる統合インターフェース。
 
-**Smart Notifications**
-Notification center with grouping, rich text support, and keyboard navigation.
+**スマート通知**
+グループ化、リッチテキスト、キーボード操作に対応した通知センター。
 
-**Media Integration**
-MPRIS player controls, calendar sync, weather widgets, and clipboard history with image previews.
+**メディア連携**
+MPRISプレイヤー操作、カレンダー同期、天気ウィジェット、画像プレビュー付きクリップボード履歴。
 
-**Session Management**
-Lock screen, idle detection, auto-lock/suspend with separate AC/battery settings, and a settings front-end for [dux-greeter](https://github.com/duxlabs-dev/dux-greeter).
+**セッション管理**
+ロック画面、アイドル検出、AC/バッテリー別の自動ロック・サスペンド設定、および [dux-greeter](https://github.com/duxlabs-dev/dux-greeter) 向け設定フロントエンド。
 
-**Plugin System**
-Extend functionality with the [plugin registry](https://plugins.duxlabs.dev). DMS keeps
-`~/.config/dms/plugins.lock.json` synchronized with managed plugin installs and
-their exact Git commits, so the same plugins can be reproduced on another machine.
+**プラグインシステム**
+[プラグインレジストリ](https://plugins.duxlabs.dev) で機能を拡張できます。DMSは管理下のプラグインと正確なGitコミットを `~/.config/dms/plugins.lock.json` に同期して保持するため、別マシンでも同じプラグイン構成を再現できます。
 
-## Supported Compositors
+## 対応コンポジタ
 
-Works best with [niri](https://github.com/YaLTeR/niri), [Hyprland](https://hyprland.org/), [Sway](https://swaywm.org/), [MangoWC](https://github.com/DreamMaoMao/mangowc), [labwc](https://labwc.github.io/), [Scroll](https://github.com/dawsers/scroll), and [Miracle WM](https://github.com/miracle-wm-org/miracle-wm) with full workspace switching, overview integration, and monitor management. Other Wayland compositors work with reduced features.
+[niri](https://github.com/YaLTeR/niri)、[Hyprland](https://hyprland.org/)、[Sway](https://swaywm.org/)、[MangoWC](https://github.com/DreamMaoMao/mangowc)、[labwc](https://labwc.github.io/)、[Scroll](https://github.com/dawsers/scroll)、[Miracle WM](https://github.com/miracle-wm-org/miracle-wm) で最適に動作し、ワークスペース切替・オーバービュー連携・モニタ管理をフルサポートします。その他のWaylandコンポジタでも一部機能制限付きで動作します。
 
-[Compositor configuration guide](https://duxlabs.dev/docs/dms/compositors)
+[コンポジタ設定ガイド](https://duxlabs.dev/docs/dms/compositors)
 
-## Command Line Interface
+## コマンドラインインターフェース
 
-Control the shell from the command line or keybinds:
+コマンドラインやキーバインドからシェルを操作できます。
 
 ```bash
-dms run              # Start the shell
+dms run              # シェルを起動
 dms ipc call spotlight toggle
 dms ipc call audio setvolume 50
 dms ipc call wallpaper set /path/to/image.jpg
-dms brightness list  # List available displays
-dms plugins search   # Browse plugin registry
-dms plugins lock     # Refresh the portable plugin lockfile
+dms brightness list  # 利用可能なディスプレイ一覧を表示
+dms plugins search   # プラグインレジストリを検索
+dms plugins lock     # ポータブルなプラグインロックファイルを更新
 dms plugins restore ~/plugins.lock.json
 ```
 
-[Full CLI and IPC documentation](https://duxlabs.dev/docs/dms/keybinds-ipc)
+[CLIおよびIPCの完全ドキュメント](https://duxlabs.dev/docs/dms/keybinds-ipc)
 
-## Documentation
+## ドキュメント
 
-- **Website:** [duxlabs.dev](https://duxlabs.dev)
-- **Docs:** [duxlabs.dev/docs](https://duxlabs.dev/docs/)
-- **Theming:** [Application themes](https://duxlabs.dev/docs/dms/application-themes) | [Custom themes](https://duxlabs.dev/docs/dms/custom-themes)
-- **Plugins:** [Development guide](https://duxlabs.dev/docs/dms/plugins-overview)
-- **Support:** [Ko-fi](https://ko-fi.com/duxlabs)
+- **公式サイト:** [duxlabs.dev](https://duxlabs.dev)
+- **ドキュメント:** [duxlabs.dev/docs](https://duxlabs.dev/docs/)
+- **テーマ設定:** [アプリケーションテーマ](https://duxlabs.dev/docs/dms/application-themes) | [カスタムテーマ](https://duxlabs.dev/docs/dms/custom-themes)
+- **プラグイン:** [開発ガイド](https://duxlabs.dev/docs/dms/plugins-overview)
+- **支援:** [Ko-fi](https://ko-fi.com/duxlabs)
 
-## Dux Projects
+## Dux プロジェクト群
 
-DMS is one piece of the suite. The rest lives in its own repos:
+DMSはDuxスイートの一部であり、その他のコンポーネントは個別リポジトリで管理されています。
 
-- [dux-greeter](https://github.com/duxlabs-dev/dux-greeter) - greetd login screen with the DMS aesthetic. The Greeter tab in DMS settings is the front-end for it.
-- [dux-calendar](https://github.com/duxlabs-dev/dux-calendar) - Local, Google, Microsoft, and CalDAV calendars for the Dux desktop.
-- [dux-files](https://github.com/duxlabs-dev/dux-files) - File manager for the Dux desktop; also serves the FileManager1 and portal file chooser D-Bus services.
-- [dgop](https://github.com/duxlabs-dev/dux-gop) - System monitoring TUI and Go library; its library powers the process list and dashboard widgets inside the dms daemon.
-- [dsearch](https://github.com/duxlabs-dev/dux-search) - Fast file search that powers file results in the launcher.
-- [dux-qml-common](https://github.com/duxlabs-dev/dux-qml-common) - Shared QML widgets and components used by DMS, dux-greeter, dux-calendar, and dux-files.
-- [dux-go](https://github.com/duxlabs-dev/dux-go) - Common Go modules behind the single binary apps.
+- [dux-greeter](https://github.com/duxlabs-dev/dux-greeter) - DMSのデザインに統一された greetd ログイン画面。DMS設定のGreeterタブから設定できます。
+- [dux-calendar](https://github.com/duxlabs-dev/dux-calendar) - Duxデスクトップ向けのローカル / Google / Microsoft / CalDAV カレンダー。
+- [dux-files](https://github.com/duxlabs-dev/dux-files) - Duxデスクトップ向けファイルマネージャ。FileManager1 およびポータルのファイル選択D-Busサービスも提供します。
+- [dgop](https://github.com/duxlabs-dev/dux-gop) - システム監視TUIおよびGoライブラリ。`dms` デーモン内のプロセス一覧とダッシュボードウィジェットを支えています。
+- [dsearch](https://github.com/duxlabs-dev/dux-search) - ランチャーのファイル検索結果を支える高速ファイル検索エンジン。
+- [dux-qml-common](https://github.com/duxlabs-dev/dux-qml-common) - DMS、dux-greeter、dux-calendar、dux-files で共有されるQMLウィジェット・コンポーネント群。
+- [dux-go](https://github.com/duxlabs-dev/dux-go) - シングルバイナリアプリ群の基盤となる共通Goモジュール。
 
-## Development
+## 開発
 
-See component-specific documentation:
+各コンポーネントのドキュメントを参照してください。
 
-- **[quickshell/](quickshell/)** - QML shell development, widgets, and modules
-- **[core/](core/)** - Go backend, CLI tools, and system integration
-- **[distro/](distro/)** - Distribution packaging (Fedora, Debian, NixOS)
+- **[quickshell/](quickshell/)** - QMLシェル開発、ウィジェット、モジュール
+- **[core/](core/)** - Goバックエンド、CLIツール、システム連携
+- **[distro/](distro/)** - ディストリビューションパッケージング（Fedora、Debian、NixOS）
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for editor setup, the i18n workflow, and Go style guidelines.
+エディタ設定、i18nワークフロー、Goスタイルガイドについては [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください。
 
-### Building from Source
+### ソースからのビルド
 
 **Core + Duxinstall:**
 
 ```bash
 cd core
-make              # Build dms CLI
-make duxinstall   # Build installer
+make              # dms CLI をビルド
+make duxinstall   # インストーラをビルド
 ```
 
 **Shell:**
@@ -183,33 +181,33 @@ dms qs -p quickshell/
 {
   inputs.dms.url = "github:duxlabs-dev/dux-shell";
 
-  # Use in home-manager or NixOS configuration
+  # home-manager または NixOS 設定で使用
   imports = [ inputs.dms.homeModules.dank-material-shell ];
 }
 ```
 
-## Contributing
+## コントリビュート
 
-Contributions welcome. Bug fixes, widgets, features, translation, documentation and plugins all help.
+バグ修正、ウィジェット、機能追加、翻訳、ドキュメント、プラグインなど、あらゆるコントリビューションを歓迎します。
 
-- For code contributions, see [Development](#development) and [CONTRIBUTING.md](CONTRIBUTING.md)
-- Translations are managed through POEditor: [DMS on POEditor](https://poeditor.com/join/project/kyeCPTpmJM)
-- For documentation contributions, see [dux-docs](https://github.com/duxlabs-dev/dux-docs)
-- If you want to discuss designs or need help with contributing, join the [Discord](https://discord.gg/ppWTpKmPgT)
+- コードのコントリビュートについては [開発](#開発) および [CONTRIBUTING.md](CONTRIBUTING.md) を参照してください
+- 翻訳はPOEditorで管理されています: [DMS on POEditor](https://poeditor.com/join/project/kyeCPTpmJM)
+- ドキュメントのコントリビュートについては [dux-docs](https://github.com/duxlabs-dev/dux-docs) を参照してください
+- デザインの相談やコントリビュートの質問は [Discord](https://discord.gg/ppWTpKmPgT) へ参加してください
 
-## Credits
+## クレジット
 
-- [quickshell](https://quickshell.org/) - Shell framework
-- [niri](https://github.com/YaLTeR/niri) - Scrolling window manager
-- [Ly-sec](http://github.com/ly-sec) - Wallpaper effects from [Noctalia](https://github.com/noctalia-dev/noctalia-shell)
-- [soramanew](https://github.com/soramanew) - [Caelestia](https://github.com/caelestia-dots/shell) inspiration
-- [end-4](https://github.com/end-4) - [dots-hyprland](https://github.com/end-4/dots-hyprland) inspiration
-- [Reverier-Xu](https://github.com/Reverier-Xu) - [Ori-fcitx5](https://github.com/Reverier-Xu/Ori-fcitx5) inspiration for Fcitx5 theme
+- [quickshell](https://quickshell.org/) - シェルフレームワーク
+- [niri](https://github.com/YaLTeR/niri) - スクロール型ウィンドウマネージャ
+- [Ly-sec](http://github.com/ly-sec) - [Noctalia](https://github.com/noctalia-dev/noctalia-shell) の壁紙エフェクト
+- [soramanew](https://github.com/soramanew) - [Caelestia](https://github.com/caelestia-dots/shell) からの着想
+- [end-4](https://github.com/end-4) - [dots-hyprland](https://github.com/end-4/dots-hyprland) からの着想
+- [Reverier-Xu](https://github.com/Reverier-Xu) - Fcitx5テーマにおける [Ori-fcitx5](https://github.com/Reverier-Xu/Ori-fcitx5) からの着想
 
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=duxlabs-dev/dux-shell&type=Date&legend=top-left)](https://www.star-history.com/#duxlabs-dev/dux-shell&Date)
 
-## License
+## ライセンス
 
-MIT License - See [LICENSE](LICENSE) for details.
+MIT License - 詳細は [LICENSE](LICENSE) を参照してください。

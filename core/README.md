@@ -1,138 +1,138 @@
-# DMS Backend & CLI
+# DMS バックエンド & CLI
 
-Go-based backend for Dux Modular Shell providing system integration, IPC, and installation tools.
+Dux Modular Shell のシステム連携、IPC、インストールツールを提供するGo製バックエンドです。
 
-**See [root README](../README.md) for project overview and installation.**
+**プロジェクト概要とインストール手順は [ルート README](../README.md) を参照してください。**
 
-## Components
+## コンポーネント
 
 **dms CLI**
-Command-line interface and daemon for shell management and system control.
+シェル管理とシステム制御を行うコマンドラインインターフェース兼デーモン。
 
 **duxinstall**
-Distribution-aware installer for deploying DMS and compositor configurations on Arch, Fedora, Debian, Ubuntu, openSUSE, Gentoo, and Void. Supports both an interactive TUI and a headless (unattended) mode via CLI flags.
+Arch、Fedora、Debian、Ubuntu、openSUSE、Gentoo、Void に対応したディストリビューション自動認識インストーラ。対話式TUIとCLIフラグによるヘッドレス（無人）モードの両方をサポートします。
 
-## System Integration
+## システム連携
 
-### Wayland Protocols (Client)
+### Wayland プロトコル（クライアント）
 
-All Wayland protocols are consumed as a client - connecting to the compositor.
+すべてのWaylandプロトコルはコンポジタへ接続するクライアントとして利用します。
 
-| Protocol                                  | Purpose                                                     |
-| ----------------------------------------- | ----------------------------------------------------------- |
-| `wlr-gamma-control-unstable-v1`           | Night mode color temperature control                        |
-| `wlr-screencopy-unstable-v1`              | Screen capture for color picker/screenshot                  |
-| `wlr-layer-shell-unstable-v1`             | Overlay surfaces for color picker UI/screenshot             |
-| `wlr-output-management-unstable-v1`       | Display configuration                                       |
-| `wlr-output-power-management-unstable-v1` | DPMS on/off CLI                                             |
-| `wp-viewporter`                           | Fractional scaling support (color picker/screenshot UIs)    |
-| `keyboard-shortcuts-inhibit-unstable-v1`  | Inhibit compositor shortcuts during color picker/screenshot |
-| `ext-data-control-v1`                     | Clipboard history and persistence                           |
-| `ext-workspace-v1`                        | Workspace integration                                       |
-| `dwl-ipc-unstable-v2`                     | dwl/MangoWC IPC for tags, outputs, etc.                     |
+| プロトコル | 用途 |
+| --- | --- |
+| `wlr-gamma-control-unstable-v1` | ナイトモードの色温度制御 |
+| `wlr-screencopy-unstable-v1` | カラーピッカー / スクリーンショット用の画面キャプチャ |
+| `wlr-layer-shell-unstable-v1` | カラーピッカーUI / スクリーンショット用オーバーレイサーフェス |
+| `wlr-output-management-unstable-v1` | ディスプレイ設定 |
+| `wlr-output-power-management-unstable-v1` | DPMS オン/オフ CLI |
+| `wp-viewporter` | 分数スケーリング対応（カラーピッカー / スクリーンショットUI） |
+| `keyboard-shortcuts-inhibit-unstable-v1` | カラーピッカー / スクリーンショット中のコンポジタショートカット抑止 |
+| `ext-data-control-v1` | クリップボード履歴と永続化 |
+| `ext-workspace-v1` | ワークスペース連携 |
+| `dwl-ipc-unstable-v2` | dwl / MangoWC のタグ・出力向けIPC |
 
-### DBus Interfaces
+### D-Bus インターフェース
 
-**Client (consuming external services):**
+**クライアント（外部サービスの利用）:**
 
-| Interface                        | Purpose                                       |
-| -------------------------------- | --------------------------------------------- |
-| `org.bluez`                      | Bluetooth management with pairing agent       |
-| `org.freedesktop.NetworkManager` | Network management                            |
-| `net.connman.iwd`                | iwd Wi-Fi backend                             |
-| `org.freedesktop.network1`       | systemd-networkd integration                  |
-| `org.freedesktop.login1`         | Session control, sleep inhibitors, brightness |
-| `org.freedesktop.Accounts`       | User account information                      |
-| `org.freedesktop.portal.Desktop` | Desktop appearance settings (color scheme)    |
-| CUPS via IPP + D-Bus             | Printer management with job notifications     |
+| インターフェース | 用途 |
+| --- | --- |
+| `org.bluez` | ペアリングエージェント付きBluetooth管理 |
+| `org.freedesktop.NetworkManager` | ネットワーク管理 |
+| `net.connman.iwd` | iwd Wi-Fiバックエンド |
+| `org.freedesktop.network1` | systemd-networkd 連携 |
+| `org.freedesktop.login1` | セッション制御、スリープ抑止、輝度制御 |
+| `org.freedesktop.Accounts` | ユーザーアカウント情報 |
+| `org.freedesktop.portal.Desktop` | デスクトップ外観設定（カラースキーム） |
+| CUPS（IPP + D-Bus） | ジョブ通知付きプリンタ管理 |
 
-**Server (implementing interfaces):**
+**サーバー（独自実装インターフェース）:**
 
-| Interface                     | Purpose                                |
-| ----------------------------- | -------------------------------------- |
-| `org.freedesktop.ScreenSaver` | Screensaver inhibit for video playback |
+| インターフェース | 用途 |
+| --- | --- |
+| `org.freedesktop.ScreenSaver` | 動画再生時のスクリーンセーバー抑止 |
 
-Custom IPC via unix socket (JSON API) for shell communication.
+シェルとの通信にはUnixソケット上の独自JSON IPC APIを使用します。
 
-### Hardware Control
+### ハードウェア制御
 
-| Subsystem | Method              | Purpose                            |
-| --------- | ------------------- | ---------------------------------- |
-| DDC/CI    | I2C direct          | External monitor brightness        |
-| Backlight | logind or sysfs     | Internal display brightness        |
-| evdev     | `/dev/input/event*` | Keyboard state (caps lock LED)     |
-| udev      | netlink monitor     | Backlight device updates (for OSD) |
+| サブシステム | 方式 | 用途 |
+| --- | --- | --- |
+| DDC/CI | I2C直接制御 | 外部モニタの輝度調整 |
+| Backlight | logind または sysfs | 内蔵ディスプレイの輝度調整 |
+| evdev | `/dev/input/event*` | キーボード状態（Caps Lock LED） |
+| udev | netlink 監視 | バックライトデバイスの変更検知（OSD用） |
 
-### Plugin System
+### プラグインシステム
 
-- Plugin registry integration
-- Plugin lifecycle management
-- Settings persistence
+- プラグインレジストリ連携
+- プラグインのライフサイクル管理
+- 設定の永続化
 
-## CLI Commands
+## CLI コマンド
 
-- `dms run [-d]` - Start shell (optionally as daemon)
-- `dms restart` / `dms kill` - Manage running processes
-- `dms ipc <command>` - Send IPC commands (toggle launcher, notifications, etc.)
-- `dms plugins [install|browse|search|lock|restore]` - Plugin management and portable exact-revision lockfiles
-- `dms brightness [list|set]` - Control display/monitor brightness
-- `dms color pick` - Native color picker (see below)
-- `dms update` - Update DMS and dependencies (disabled in distro packages)
-- `dms greeter` - Deprecated; forwards to the standalone [dms-greeter](https://github.com/duxlabs-dev/dux-greeter) binary
+- `dms run [-d]` - シェルを起動（`-d` でデーモン起動）
+- `dms restart` / `dms kill` - 実行中プロセスの管理
+- `dms ipc <command>` - IPCコマンドの送信（ランチャー切替、通知など）
+- `dms plugins [install|browse|search|lock|restore]` - プラグイン管理とポータブルなリビジョン固定ロックファイル操作
+- `dms brightness [list|set]` - ディスプレイ / モニタ輝度の制御
+- `dms color pick` - ネイティブカラーピッカー（下記参照）
+- `dms update` - DMSおよび依存関係の更新（ディストリビューションパッケージ版では無効）
+- `dms greeter` - 非推奨。独立バイナリの [dms-greeter](https://github.com/duxlabs-dev/dux-greeter) へ転送されます
 
-### Color Picker
+### カラーピッカー
 
-Native Wayland color picker with magnifier, no external dependencies. Supports HiDPI and fractional scaling.
-
-```bash
-dms color pick              # Pick color, output hex
-dms color pick --rgb        # Output as RGB (255 128 64)
-dms color pick --hsv        # Output as HSV (24 75% 100%)
-dms color pick --json       # Output all formats as JSON
-dms color pick -a           # Auto-copy to clipboard
-```
-
-The on-screen preview displays the selected format. JSON output includes hex, RGB, HSL, HSV, and CMYK values.
-
-## Building
-
-Requires Go 1.25+
-
-**Development build:**
+外部依存なしのネイティブWaylandカラーピッカー（拡大鏡付き）。HiDPIおよび分数スケーリングに対応しています。
 
 ```bash
-make              # Build dms CLI
-make duxinstall   # Build installer
-make test         # Run tests
+dms color pick              # 色を取得しHEX形式で出力
+dms color pick --rgb        # RGB形式で出力 (255 128 64)
+dms color pick --hsv        # HSV形式で出力 (24 75% 100%)
+dms color pick --json       # 全フォーマットをJSON出力
+dms color pick -a           # クリップボードへ自動コピー
 ```
 
-**Distribution build:**
+画面プレビューには選択した形式が表示されます。JSON出力には HEX、RGB、HSL、HSV、CMYK が含まれます。
+
+## ビルド
+
+Go 1.25 以上が必要です。
+
+**開発ビルド:**
 
 ```bash
-make dist         # Build without update features
+make              # dms CLI をビルド
+make duxinstall   # インストーラをビルド
+make test         # テストを実行
 ```
 
-Produces `bin/dms-linux-amd64` and `bin/dms-linux-arm64`
-
-**Installation:**
+**配布ビルド:**
 
 ```bash
-sudo make install  # Install to /usr/local/bin/dms
+make dist         # アップデート機能なしでビルド
 ```
 
-## Development
+`bin/dms-linux-amd64` および `bin/dms-linux-arm64` が生成されます。
 
-**Setup pre-commit hooks:**
+**インストール:**
+
+```bash
+sudo make install  # /usr/local/bin/dms へインストール
+```
+
+## 開発
+
+**pre-commit フックの設定:**
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-This runs gofmt, golangci-lint, tests, and builds before each commit when `core/` files are staged.
+`core/` 配下のファイルがステージされている場合、コミット前に `gofmt`、`golangci-lint`、テスト、ビルドが自動実行されます。
 
-**Regenerating Wayland Protocol Bindings:**
+**Waylandプロトコルバインディングの再生成:**
 
-Protocol XML files live in `internal/proto/xml/`. Bindings are generated with the [dankgo](https://github.com/duxlabs-dev/dux-go) `go-wayland-scanner`:
+プロトコルXMLファイルは `internal/proto/xml/` にあります。バインディングは [dankgo](https://github.com/duxlabs-dev/dux-go) の `go-wayland-scanner` で生成します。
 
 ```bash
 go run github.com/duxlabs-dev/dux-go/cmd/go-wayland-scanner@latest \
@@ -140,24 +140,24 @@ go run github.com/duxlabs-dev/dux-go/cmd/go-wayland-scanner@latest \
   -pkg wlr_gamma_control -o internal/proto/wlr_gamma_control/gamma_control.go
 ```
 
-**Module Structure:**
+**モジュール構成:**
 
-- `cmd/` - Binary entrypoints (dms, duxinstall)
-- `internal/distros/` - Distribution-specific installation logic
-- `internal/proto/` - Wayland protocol bindings
-- `pkg/` - Shared packages
+- `cmd/` - バイナリエントリポイント（`dms`、`duxinstall`）
+- `internal/distros/` - ディストリビューション別インストールロジック
+- `internal/proto/` - Waylandプロトコルバインディング
+- `pkg/` - 共通パッケージ
 
-## Installation via duxinstall
+## duxinstall によるインストール
 
-**Interactive (TUI):**
+**対話モード（TUI）:**
 
 ```bash
 curl -fsSL https://install.duxlabs.dev | sh
 ```
 
-**Headless (unattended):**
+**ヘッドレス（無人）モード:**
 
-Headless mode requires cached credentials or a passwordless rule for your privilege escalation tool (sudo, doas, or run0). With sudo, run `sudo -v` first:
+ヘッドレスモードでは、権限昇格ツール（`sudo`、`doas`、`run0`）の認証キャッシュまたはパスワードなし設定が必要です。`sudo` の場合は先に `sudo -v` を実行してください。
 
 ```bash
 sudo -v && curl -fsSL https://install.duxlabs.dev | sh -s -- -c niri -t ghostty -y
@@ -165,68 +165,67 @@ sudo -v && curl -fsSL https://install.duxlabs.dev | sh -s -- -c hyprland -t kitt
 sudo -v && curl -fsSL https://install.duxlabs.dev | sh -s -- -c niri -t ghostty --git-deps niri --all-features -y
 ```
 
-| Flag | Short | Description |
-|------|-------|-------------|
-| `--compositor <niri\|hyprland\|mango>` | `-c` | Compositor/WM to install (required for headless) |
-| `--term <ghostty\|kitty\|alacritty>` | `-t` | Terminal emulator (required for headless) |
-| `--privesc <sudo\|doas\|run0>` | | Privilege escalation tool (default: autodetect) |
-| `--git` | | Install the git version of every dependency that has one |
-| `--git-deps <name,...>` | | Install the git version of specific dependencies (e.g. `niri,hyprland`) |
-| `--all-features` | | Enable all optional dependencies (`dux-greeter`, `dux-search`, `dux-calendar`, `dux-files`) |
-| `--dux-greeter` | | Install dux-greeter |
-| `--dux-search` | | Install dux-search and enable its user indexing service |
-| `--dux-calendar` | | Install dux-calendar |
-| `--dux-files` | | Install dux-files (dfiles file manager) |
-| `--include-deps <name,...>` | | Enable optional dependencies (e.g. `dux-greeter`) |
-| `--exclude-deps <name,...>` | | Skip specific dependencies |
-| `--replace-configs <name,...>` | | Replace specific configuration files (mutually exclusive with `--replace-configs-all`) |
-| `--replace-configs-all` | | Replace all configuration files (mutually exclusive with `--replace-configs`) |
-| `--yes` | `-y` | Required for headless mode - confirms installation without interactive prompts |
+| フラグ | 短縮形 | 説明 |
+| --- | --- | --- |
+| `--compositor <niri\|hyprland\|mango>` | `-c` | インストールするコンポジタ / WM（ヘッドレス時必須） |
+| `--term <ghostty\|kitty\|alacritty>` | `-t` | ターミナルエミュレータ（ヘッドレス時必須） |
+| `--privesc <sudo\|doas\|run0>` | | 権限昇格ツール（デフォルト: 自動検出） |
+| `--git` | | git版が存在するすべての依存関係をgit版でインストール |
+| `--git-deps <name,...>` | | 指定した依存関係のみgit版でインストール（例: `niri,hyprland`） |
+| `--all-features` | | すべてのオプション依存関係を有効化（`dux-greeter`、`dux-search`、`dux-calendar`、`dux-files`） |
+| `--dux-greeter` | | `dux-greeter` をインストール |
+| `--dux-search` | | `dux-search` をインストールしユーザーインデックスサービスを有効化 |
+| `--dux-calendar` | | `dux-calendar` をインストール |
+| `--dux-files` | | `dux-files`（dfiles ファイルマネージャ）をインストール |
+| `--include-deps <name,...>` | | オプション依存関係を有効化（例: `dux-greeter`） |
+| `--exclude-deps <name,...>` | | 指定した依存関係をスキップ |
+| `--replace-configs <name,...>` | | 指定した設定ファイルを上書き（`--replace-configs-all` と併用不可） |
+| `--replace-configs-all` | | すべての設定ファイルを上書き（`--replace-configs` と併用不可） |
+| `--yes` | `-y` | ヘッドレスモード必須。対話プロンプトなしでインストールを承認 |
 
-Headless mode requires `--yes` to proceed; without it, the installer exits with an error.
-Configuration files are not replaced by default unless `--replace-configs` or `--replace-configs-all` is specified.
-Optional packages (`dux-greeter`, `dux-search`, `dux-calendar`, `dux-files`) are disabled by default; enable them with their dedicated flags, `--include-deps`, or `--all-features`.
-The old `--dms-greeter`, `--danksearch` and `--dankcalendar` flags and dependency names still work but are deprecated.
+ヘッドレスモードでは `--yes` が必須です。指定しない場合エラーで終了します。
+設定ファイルは `--replace-configs` または `--replace-configs-all` を指定しない限り上書きされません。
+オプションパッケージ（`dux-greeter`、`dux-search`、`dux-calendar`、`dux-files`）はデフォルト無効です。専用フラグ、`--include-deps`、または `--all-features` で有効化してください。
+旧フラグ（`--dms-greeter`、`--danksearch`、`--dankcalendar`）および旧依存名も引き続き動作しますが非推奨です。
 
-When no flags are provided, `duxinstall` launches the interactive TUI.
+フラグを何も指定せずに実行すると、`duxinstall` は対話式TUIを起動します。
 
-### Headless mode validation rules
+### ヘッドレスモードのバリデーション規則
 
-Headless mode activates when `--compositor` or `--term` is provided.
+`--compositor` または `--term` を指定するとヘッドレスモードになります。
 
-- Both `--compositor` and `--term` are required; providing only one results in an error.
-- Headless-only flags (`--privesc`, `--git`, `--git-deps`, `--all-features`, `--include-deps`, `--exclude-deps`, `--replace-configs`, `--replace-configs-all`, `--yes`, `--dux-search`, `--dux-calendar`, `--dux-files`, `--dux-greeter` and their deprecated aliases) are rejected in TUI mode.
-- Positional arguments are not accepted.
+- `--compositor` と `--term` は両方必須です。片方のみの場合はエラーになります。
+- ヘッドレス専用フラグ（`--privesc`、`--git`、`--git-deps`、`--all-features`、`--include-deps`、`--exclude-deps`、`--replace-configs`、`--replace-configs-all`、`--yes`、`--dux-search`、`--dux-calendar`、`--dux-files`、`--dux-greeter` および非推奨エイリアス）はTUIモードでは拒否されます。
+- 位置引数は受け付けません。
 
-### Log file location
+### ログファイルの保存先
 
-`duxinstall` writes logs to `/tmp` by default.
-Set the `DUXINSTALL_LOG_DIR` environment variable to override the log directory.
+`duxinstall` はデフォルトで `/tmp` にログを書き出します。
+環境変数 `DUXINSTALL_LOG_DIR` を設定するとログ出力先を変更できます。
 
-## Supported Distributions
+## 対応ディストリビューション
 
-Arch, Fedora, Debian, Ubuntu, openSUSE, Gentoo, Void (and derivatives)
+Arch、Fedora、Debian、Ubuntu、openSUSE、Gentoo、Void（および派生ディストリビューション）
 
 **Arch Linux**
-Uses `pacman` for system packages, builds AUR packages via `makepkg`, no AUR helper dependency.
+システムパッケージには `pacman` を使用し、AURパッケージはAURヘルパーなしで `makepkg` によりビルドします。
 
 **Fedora**
-
-Uses COPR repositories (`duxlabs/dux-repo`, plus `duxlabs/dms` or `duxlabs/dms-git` for git builds).
+COPRリポジトリ（`duxlabs/dux-repo`、および `duxlabs/dms` またはgitビルド用の `duxlabs/dms-git`）を使用します。
 
 **Ubuntu**
-Requires PPA support. Most packages built from source (slow first install).
+PPAサポートが必要です。ほとんどのパッケージをソースからビルドするため初回インストールに時間がかかります。
 
 **Debian**
-Debian 13+ (Trixie), testing, and sid. dux-qt-base and other companions via OBS.
+Debian 13+（Trixie）、testing、sid に対応。`dux-qt-base` や関連ツールはOBS経由で提供されます。
 
 **openSUSE**
-Most packages available in standard repos. Minimal building required.
+ほとんどのパッケージが標準リポジトリにあり、ビルドは最小限で済みます。
 
 **Gentoo**
-Uses Portage with GURU overlay. Automatically configures USE flags. Variable success depending on system configuration.
+Portage と GURU オーバーレイを使用し、USEフラグを自動設定します。システム構成によって結果が異なる場合があります。
 
 **Void Linux**
-Uses XBPS with the DMS and Dux Labs self-hosted repositories.
+XBPS と DMS / Dux Labs のセルフホストリポジトリを使用します。
 
-See installer output for distribution-specific details during installation.
+インストール中のディストリビューション固有の詳細はインストーラの出力を確認してください。
