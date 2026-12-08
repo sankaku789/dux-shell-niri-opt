@@ -1429,7 +1429,7 @@ window-rule {
         const sourceBlurrulePath = Paths.strip(Qt.resolvedUrl("niri-wpblur.kdl"));
 
         writeBlurruleProcess.blurrulePath = blurrulePath;
-        writeBlurruleProcess.command = ["sh", "-c", `"${Proc.dmsBin}" niri-write-config "${blurrulePath}" < "${sourceBlurrulePath}" 2>&1`];
+        writeBlurruleProcess.command = ["sh", "-c", `cmp -s "${sourceBlurrulePath}" "${blurrulePath}" || "${Proc.dmsBin}" niri-write-config "${blurrulePath}" < "${sourceBlurrulePath}" 2>&1`];
         writeBlurruleProcess.running = true;
     }
 

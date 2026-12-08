@@ -1520,6 +1520,12 @@ Singleton {
     // The BSDs have no /proc/net; sockstat(1) -l -u lists listening unix
     // sockets as USER COMMAND PID FD PROTO LOCAL-ADDRESS.
     function detectCompositor() {
+        const currentDesktop = (Quickshell.env("XDG_CURRENT_DESKTOP") || "").toLowerCase();
+        if (niriSocket && !hyprlandSignature && !swaySocket && !miracleSocket && !labwcPid && !mangoSignature && (!currentDesktop || currentDesktop.includes("niri"))) {
+            _applyCompositor("niri");
+            log.info("Detected niri immediately from NIRI_SOCKET");
+            return;
+        }
         const procScript = 'sock="${WAYLAND_DISPLAY:-wayland-0}"; case "$sock" in /*) ;; *) sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$sock" ;; esac; inode=$(awk -v p="$sock" \'$8 == p && $6 == 1 {print $7; exit}\' /proc/net/unix); [ -n "$inode" ] || exit 1; fd=$(find /proc/[0-9]*/fd/ -mindepth 1 -maxdepth 1 -lname "socket:\\[$inode\\]" 2>/dev/null | head -n1); [ -n "$fd" ] || exit 1; pid="${fd#/proc/}"; cat "/proc/${pid%%/*}/comm"';
         const sockstatScript = 'sock="${WAYLAND_DISPLAY:-wayland-0}"; case "$sock" in /*) ;; *) sock="${XDG_RUNTIME_DIR:-/var/run/user/$(id -u)}/$sock" ;; esac; sockstat -l -u | awk -v p="$sock" \'$6 == p {print $2; exit}\'';
         const script = Qt.platform.os === "unix" ? sockstatScript : procScript;
