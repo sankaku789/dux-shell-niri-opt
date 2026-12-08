@@ -285,6 +285,92 @@ func printIPCHelpFailure(err error) {
 	fmt.Println("  Try:        dms ipc call <target> <function>")
 }
 
+type fontCacheDirState struct {
+	ModTimeUnixNano int64 `json:"modTimeUnixNano"`
+	Entries         int   `json:"entries"`
+}
+
+type fontCacheStamp struct {
+	Fonts []string                     `json:"fonts"`
+	Dirs  map[string]fontCacheDirState `json:"dirs"`
+}
+
+func defaultFontCacheDirs() []string {
+	dirs := []string{"/var/cache/fontconfig"}
+	if cacheDir, err := os.UserCacheDir(); err == nil && cacheDir != "" {
+		dirs = append(dirs, filepath.Join(cacheDir, "fontconfig"))
+	}
+	return dirs
+}
+
+func fontCacheStampPath() string {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil || cacheDir == "" {
+		return ""
+	}
+	return filepath.Join(cacheDir, "dms", "font-cache-check.json")
+}
+
+func snapshotFontCacheDirs(dirs []string) (map[string]fontCacheDirState, bool) {
+	state := make(map[string]fontCacheDirState, len(dirs))
+	hasEntries := false
+	for _, dir := range dirs {
+		info, err := os.Stat(dir)
+		if err != nil || !info.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		state[dir] = fontCacheDirState{
+			ModTimeUnixNano: info.ModTime().UnixNano(),
+			Entries:         len(entries),
+		}
+		if len(entries) > 0 {
+			hasEntries = true
+		}
+	}
+	return state, hasEntries
+}
+
+func fontCacheStampMatches(stampPath string, fonts []string, dirs map[string]fontCacheDirState) bool {
+	if stampPath == "" || len(dirs) == 0 {
+		return false
+	}
+	data, err := os.ReadFile(stampPath)
+	if err != nil {
+		return false
+	}
+	var saved fontCacheStamp
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return false
+	}
+	if !slices.Equal(saved.Fonts, fonts) || len(saved.Dirs) != len(dirs) {
+		return false
+	}
+	for dir, cur := range dirs {
+		if prev, ok := saved.Dirs[dir]; !ok || prev != cur {
+			return false
+		}
+	}
+	return true
+}
+
+func writeFontCacheStamp(stampPath string, fonts []string, dirs map[string]fontCacheDirState) {
+	if stampPath == "" || len(dirs) == 0 {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(stampPath), 0o755); err != nil {
+		return
+	}
+	data, err := json.Marshal(fontCacheStamp{Fonts: fonts, Dirs: dirs})
+	if err != nil {
+		return
+	}
+	_ = os.WriteFile(stampPath, data, 0o644)
+}
+
 func ensureFontCache() {
 	if _, err := exec.LookPath("fc-list"); err != nil {
 		return
@@ -314,20 +400,47 @@ func ensureFontCache() {
 		}
 	}
 
+	ensureFontCacheFor(
+		fontsToCheck,
+		fontCacheStampPath(),
+		defaultFontCacheDirs(),
+		func() ([]byte, error) {
+			return exec.Command("fc-list", "--format", fcListQtFormat).Output()
+		},
+		rebuildFontCache,
+	)
+}
+
+func ensureFontCacheFor(
+	fontsToCheck []string,
+	stampPath string,
+	cacheDirs []string,
+	runFcList func() ([]byte, error),
+	rebuild func(),
+) {
 	if len(fontsToCheck) == 0 {
 		return
 	}
 
-	output, err := exec.Command("fc-list", "--format", fcListQtFormat).Output()
+	normalized := slices.Clone(fontsToCheck)
+	slices.Sort(normalized)
+	normalized = slices.Compact(normalized)
+
+	dirState, hasEntries := snapshotFontCacheDirs(cacheDirs)
+	if hasEntries && fontCacheStampMatches(stampPath, normalized, dirState) {
+		return
+	}
+
+	output, err := runFcList()
 	if err != nil || len(strings.TrimSpace(string(output))) == 0 {
 		log.Warnf("Font cache appears empty or corrupt, rebuilding...")
-		rebuildFontCache()
+		rebuild()
 		return
 	}
 
 	families := fontconfigFamilies(string(output))
 	var missing []string
-	for _, font := range fontsToCheck {
+	for _, font := range normalized {
 		if !fontInFcList(font, families) {
 			missing = append(missing, font)
 		}
@@ -335,7 +448,12 @@ func ensureFontCache() {
 
 	if len(missing) > 0 {
 		log.Warnf("Font(s) not found in cache: %s — rebuilding...", strings.Join(missing, ", "))
-		rebuildFontCache()
+		rebuild()
+		return
+	}
+
+	if hasEntries {
+		writeFontCacheStamp(stampPath, normalized, dirState)
 	}
 }
 

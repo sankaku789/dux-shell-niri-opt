@@ -95,6 +95,7 @@ var geoClientInstance geolocation.Client
 const dbusClientID = "dms-dbus-client"
 
 var capabilitySubscribers pubsub.Broker[ServerInfo]
+var gammaAttachMu sync.Mutex
 var cupsMu sync.Mutex
 var cupsSubscriberCount int
 var cupsEverAvailable bool
@@ -177,9 +178,18 @@ func InitializeWaylandManager() error {
 	}
 
 	waylandManager = manager
+	attachGammaIfReady()
 
 	log.Info("Wayland gamma control initialized successfully")
 	return nil
+}
+
+func attachGammaIfReady() {
+	gammaAttachMu.Lock()
+	defer gammaAttachMu.Unlock()
+	if brightnessManager != nil && waylandManager != nil {
+		brightnessManager.AttachGamma(waylandManager)
+	}
 }
 
 func InitializeBluezManager() error {
@@ -266,9 +276,7 @@ func InitializeBrightnessManager() error {
 	}
 
 	brightnessManager = manager
-	if waylandManager != nil {
-		manager.AttachGamma(waylandManager)
-	}
+	attachGammaIfReady()
 
 	log.Info("Brightness manager initialized")
 	return nil
@@ -1276,6 +1284,29 @@ func (s *Server) Serve(printDocs bool) error {
 	log.Info("Initializing managers...")
 	log.Info("")
 
+	// Initialize fast in-memory managers first, then start accepting IPC connections
+	// immediately so the UI does not wait on D-Bus, Wayland, disk, or subprocess probes.
+	if err := InitializeThemeModeManager(); err != nil {
+		log.Warnf("Theme mode manager unavailable: %v", err)
+	}
+	if err := InitializeWallpaperManager(); err != nil {
+		log.Warnf("Wallpaper scheduler unavailable: %v", err)
+	}
+	if err := InitializeAppPickerManager(); err != nil {
+		log.Debugf("AppPicker manager unavailable: %v", err)
+	}
+	InitializeFilesService()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	serveErrChan := make(chan error, 1)
+	go func() {
+		serveErrChan <- s.ipc.Serve(ctx)
+	}()
+
+	fatalErrChan := make(chan error, 2)
+
 	go func() {
 		switch err := InitializeNetworkManager(); {
 		case err == nil:
@@ -1292,7 +1323,11 @@ func (s *Server) Serve(printDocs bool) error {
 		defer ticker.Stop()
 
 		for range 10 {
-			<-ticker.C
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
 			if networkManager != nil {
 				return
 			}
@@ -1311,6 +1346,7 @@ func (s *Server) Serve(printDocs bool) error {
 
 	loginctlReady := make(chan struct{})
 	freedesktopReady := make(chan struct{})
+	waylandReady := make(chan struct{})
 
 	go func() {
 		defer close(loginctlReady)
@@ -1356,14 +1392,7 @@ func (s *Server) Serve(printDocs bool) error {
 		}
 	}()
 
-	if err := InitializeWaylandManager(); err != nil {
-		log.Warnf("Wayland manager unavailable: %v", err)
-	}
-
-	if err := InitializeThemeModeManager(); err != nil {
-		log.Warnf("Theme mode manager unavailable: %v", err)
-	} else {
-		notifyCapabilityChange()
+	if themeModeManager != nil {
 		go func() {
 			<-loginctlReady
 			if loginctlManager == nil {
@@ -1373,18 +1402,7 @@ func (s *Server) Serve(printDocs bool) error {
 		}()
 	}
 
-	if err := fcitx5.Watch(notifyCapabilityChange); err != nil {
-		log.Warnf("Fcitx5 bus watch unavailable: %v", err)
-	}
-
-	if err := InitializeWellbeingManager(); err != nil {
-		log.Warnf("Wellbeing manager unavailable: %v", err)
-	}
-
-	if err := InitializeWallpaperManager(); err != nil {
-		log.Warnf("Wallpaper scheduler unavailable: %v", err)
-	} else {
-		notifyCapabilityChange()
+	if wallpaperManager != nil {
 		go func() {
 			<-loginctlReady
 			if loginctlManager == nil {
@@ -1393,6 +1411,28 @@ func (s *Server) Serve(printDocs bool) error {
 			wallpaperManager.WatchLoginctl(loginctlManager)
 		}()
 	}
+
+	go func() {
+		if err := fcitx5.Watch(notifyCapabilityChange); err != nil {
+			log.Warnf("Fcitx5 bus watch unavailable: %v", err)
+		}
+	}()
+
+	go func() {
+		if err := InitializeWellbeingManager(); err != nil {
+			log.Warnf("Wellbeing manager unavailable: %v", err)
+		} else {
+			notifyCapabilityChange()
+		}
+	}()
+
+	go func() {
+		if err := InitializeSysUpdateManager(); err != nil {
+			log.Warnf("Sysupdate manager unavailable: %v", err)
+		} else {
+			notifyCapabilityChange()
+		}
+	}()
 
 	go func() {
 		<-loginctlReady
@@ -1406,13 +1446,51 @@ func (s *Server) Serve(printDocs bool) error {
 		}
 	}()
 
+	// Serialize shared wlContext creation and protocol bindings in one goroutine
+	// while keeping the IPC accept loop unblocked.
+	go func() {
+		changed := false
+		if err := InitializeWaylandManager(); err != nil {
+			log.Warnf("Wayland manager unavailable: %v", err)
+		} else {
+			changed = true
+		}
+		close(waylandReady)
+
+		if err := InitializeWlrOutputManager(); err != nil {
+			log.Debugf("WlrOutput manager unavailable: %v", err)
+		} else {
+			changed = true
+		}
+		if err := InitializeClipboardManager(); err != nil {
+			log.Warnf("Clipboard manager unavailable: %v", err)
+		} else {
+			changed = true
+		}
+
+		if wlrOutputManager != nil {
+			go func() {
+				err := <-wlrOutputManager.FatalError()
+				fatalErrChan <- fmt.Errorf("WlrOutput fatal error: %w", err)
+			}()
+		}
+		if wlContext != nil {
+			go func() {
+				err := <-wlContext.FatalError()
+				fatalErrChan <- fmt.Errorf("wayland context fatal error: %w", err)
+			}()
+			wlContext.Start()
+			log.Info("Wayland event dispatcher started")
+		}
+		if changed {
+			notifyCapabilityChange()
+		}
+	}()
+
 	go func() {
 		geoClient := geolocation.NewClient()
 		geoClientInstance = geoClient
 
-		if waylandManager != nil {
-			waylandManager.SetGeoClient(geoClient)
-		}
 		if themeModeManager != nil {
 			themeModeManager.SetGeoClient(geoClient)
 		}
@@ -1421,6 +1499,11 @@ func (s *Server) Serve(printDocs bool) error {
 			log.Warnf("Location manager unavailable: %v", err)
 		} else {
 			notifyCapabilityChange()
+		}
+
+		<-waylandReady
+		if waylandManager != nil {
+			waylandManager.SetGeoClient(geoClient)
 		}
 	}()
 
@@ -1443,30 +1526,6 @@ func (s *Server) Serve(printDocs bool) error {
 		}
 	}()
 
-	if err := InitializeAppPickerManager(); err != nil {
-		log.Debugf("AppPicker manager unavailable: %v", err)
-	}
-
-	InitializeFilesService()
-
-	if err := InitializeWlrOutputManager(); err != nil {
-		log.Debugf("WlrOutput manager unavailable: %v", err)
-	}
-
-	fatalErrChan := make(chan error, 1)
-	if wlrOutputManager != nil {
-		go func() {
-			err := <-wlrOutputManager.FatalError()
-			fatalErrChan <- fmt.Errorf("WlrOutput fatal error: %w", err)
-		}()
-	}
-	if wlContext != nil {
-		go func() {
-			err := <-wlContext.FatalError()
-			fatalErrChan <- fmt.Errorf("wayland context fatal error: %w", err)
-		}()
-	}
-
 	go func() {
 		if err := InitializeBrightnessManager(); err != nil {
 			log.Warnf("Brightness manager unavailable: %v", err)
@@ -1488,16 +1547,6 @@ func (s *Server) Serve(printDocs bool) error {
 			log.Debugf("Rfkill manager unavailable: %v", err)
 		} else {
 			notifyCapabilityChange()
-		}
-	}()
-
-	go func() {
-		if err := InitializeClipboardManager(); err != nil {
-			log.Warnf("Clipboard manager unavailable: %v", err)
-		}
-		if wlContext != nil {
-			wlContext.Start()
-			log.Info("Wayland event dispatcher started")
 		}
 	}()
 
@@ -1526,19 +1575,10 @@ func (s *Server) Serve(printDocs bool) error {
 		}
 	}()
 
-	if err := InitializeSysUpdateManager(); err != nil {
-		log.Warnf("Sysupdate manager unavailable: %v", err)
-	}
-
-	log.Info("")
-	log.Infof("Ready! Capabilities: %v", getCapabilities().Capabilities)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	serveErrChan := make(chan error, 1)
 	go func() {
-		serveErrChan <- s.ipc.Serve(ctx)
+		if len(niriCapabilities()) > 0 {
+			notifyCapabilityChange()
+		}
 	}()
 
 	select {

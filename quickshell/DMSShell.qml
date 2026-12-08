@@ -100,7 +100,7 @@ Item {
             required property var modelData
             readonly property FadeToLockWindow loadedWindow: item as FadeToLockWindow
             active: SettingsData.fadeToLockEnabled
-            asynchronous: false
+            asynchronous: true
 
             sourceComponent: FadeToLockWindow {
                 screen: fadeWindowLoader.modelData
@@ -147,7 +147,7 @@ Item {
             required property var modelData
             readonly property FadeToDpmsWindow loadedWindow: item as FadeToDpmsWindow
             active: SettingsData.fadeToDpmsEnabled
-            asynchronous: false
+            asynchronous: true
 
             sourceComponent: FadeToDpmsWindow {
                 screen: fadeDpmsWindowLoader.modelData
@@ -257,21 +257,24 @@ Item {
         dockEnabled = true;
         loginSoundTimer.start();
         osdStartupTimer.start();
-        if (SettingsData.controlCenterWidgets.some(widget => widget.id === "diskUsage" && widget.enabled !== false))
-            DgopService.initializeDiskMounts();
-        if (SettingsData.controlCenterWidgets.some(widget => widget.id === "user" && widget.enabled !== false && widget.uptime !== false))
-            DgopService.dgopAvailable;
 
-        // These are dummy references just to trigger the singletons onCompleted to trigger
-        PolkitService.polkitAvailable;
+        // Touch display/portal singletons immediately; defer background services past first frame and shell.ready.
         DisplayConfigState.hasOutputBackend;
         PortalService.systemColorScheme;
         DesktopService.isSystemd;
-        TrashService.count;
-        WallpaperCyclingService.cyclingActive;
-        ThemeAutoService.active;
-        WellbeingService.tracking;
-        BreakReminderService.enabled;
+
+        Qt.callLater(() => {
+            if (SettingsData.controlCenterWidgets.some(widget => widget.id === "diskUsage" && widget.enabled !== false))
+                DgopService.initializeDiskMounts();
+            if (SettingsData.controlCenterWidgets.some(widget => widget.id === "user" && widget.enabled !== false && widget.uptime !== false))
+                DgopService.dgopAvailable;
+            PolkitService.polkitAvailable;
+            TrashService.count;
+            WallpaperCyclingService.cyclingActive;
+            ThemeAutoService.active;
+            WellbeingService.tracking;
+            BreakReminderService.enabled;
+        });
     }
 
     Loader {
