@@ -57,7 +57,7 @@ ShellRoot {
 
     Loader {
         id: wallpaperLoader
-        asynchronous: false
+        asynchronous: true
 
         sourceComponent: Scope {
             WallpaperBackground {}

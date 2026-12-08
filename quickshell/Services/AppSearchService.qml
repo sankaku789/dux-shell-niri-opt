@@ -598,7 +598,7 @@ Singleton {
 
     Component.onCompleted: {
         _rebuildHiddenSet();
-        refreshApplications();
+        Qt.callLater(refreshApplications);
     }
 
     function calculateFrecency(app) {

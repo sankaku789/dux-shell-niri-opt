@@ -1343,7 +1343,7 @@ Item {
     Loader {
         id: osdSurfacesLoader
         active: root.osdSurfacesLoaded
-        asynchronous: false
+        asynchronous: true
 
         sourceComponent: Component {
             Item {
