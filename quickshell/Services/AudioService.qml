@@ -1624,6 +1624,12 @@ EOFCONFIG
     }
 
     function detectAudioBackend() {
+        if (Qt.platform.os === "linux") {
+            root.freebsdAudio = false;
+            root.audioBackendDetected = true;
+            Qt.callLater(root.rebuildTypedNodeLists);
+            return;
+        }
         Proc.runCommand("audio-detect-os", ["uname", "-s"], (output, exitCode) => {
             const osName = exitCode === 0 ? (output || "").trim() : "";
             root.freebsdAudio = osName === "FreeBSD";

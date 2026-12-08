@@ -22,7 +22,7 @@ ShellRoot {
 
     readonly property bool disableHotReload: Quickshell.env("DMS_DISABLE_HOT_RELOAD") === "1" || Quickshell.env("DMS_DISABLE_HOT_RELOAD") === "true"
 
-    readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
+    readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
 
     onShellReadyChanged: {
         if (shellReady)
@@ -75,13 +75,18 @@ ShellRoot {
         id: shellCoreLoader
         asynchronous: true
         source: "ShellCore.qml"
-        onLoaded: dmsShellLoader.setSource("DMSShell.qml", {
-            core: item
-        })
     }
 
     Loader {
         id: dmsShellLoader
         asynchronous: true
+        source: "DMSShell.qml"
+    }
+
+    Binding {
+        target: dmsShellLoader.item
+        property: "core"
+        value: shellCoreLoader.item
+        when: dmsShellLoader.status === Loader.Ready
     }
 }

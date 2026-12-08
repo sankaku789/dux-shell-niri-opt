@@ -279,7 +279,7 @@ Item {
 
     Loader {
         id: dockLoader
-        active: root.dockEnabled
+        active: root.dockEnabled && root.core !== null
         asynchronous: false
 
         sourceComponent: Dock {

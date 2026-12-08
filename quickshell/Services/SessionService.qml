@@ -64,12 +64,19 @@ Singleton {
     readonly property string socketPath: Quickshell.env("DMS_SOCKET")
 
     Timer {
+        id: envDetectTimer
+        interval: Timing.settleSlow
+        running: true
+        repeat: false
+        onTriggered: detectEnvironmentProcess.running = true
+    }
+
+    Timer {
         id: sessionInitTimer
         interval: Timing.settle
         running: true
         repeat: false
         onTriggered: {
-            detectEnvironmentProcess.running = true;
             if (!SettingsData.loginctlLockIntegration) {
                 log.debug("loginctl lock integration disabled by user");
                 return;

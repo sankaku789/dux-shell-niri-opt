@@ -4,6 +4,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import qs.Common
 
 Singleton {
     id: root
@@ -25,9 +26,17 @@ Singleton {
         return parseVersion(semverVersion);
     }
 
+    Timer {
+        id: versionDetectTimer
+        interval: Timing.settleSlow
+        running: true
+        repeat: false
+        onTriggered: versionDetection.running = true
+    }
+
     Process {
         id: versionDetection
-        running: true
+        running: false
         command: ["sh", "-c", `cd "${Quickshell.shellDir}" || exit 0
 semver=$(cat VERSION 2>/dev/null); codename=$(cat CODENAME 2>/dev/null)
 if [ -d .git ]; then shell="(git) $(git rev-parse --short HEAD)"; else shell=$semver; fi
