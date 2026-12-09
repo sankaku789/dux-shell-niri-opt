@@ -99,7 +99,7 @@ ShellRoot {
     Loader {
         id: sessionLockLoader
         active: true
-        asynchronous: true
+        asynchronous: !SettingsData.lockAtStartup && !SessionService.locked && !SessionService.lockedHint
         source: "Modules/Lock/Lock.qml"
     }
 
