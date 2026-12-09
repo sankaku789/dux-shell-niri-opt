@@ -25,8 +25,6 @@ ShellRoot {
     readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
 
     property bool blurredWallpaperReady: false
-    readonly property bool deferShellUi: !!Quickshell.env("NIRI_SOCKET") && Quickshell.renderControl
-    property bool shellUiReleased: false
 
     Timer {
         id: blurredWallpaperTimer
@@ -75,12 +73,7 @@ ShellRoot {
         asynchronous: false
 
         sourceComponent: Scope {
-            WallpaperBackground {
-                onFirstFrameCommitted: {
-                    if (entrypoint.deferShellUi && !entrypoint.shellUiReleased)
-                        Qt.callLater(entrypoint.releaseShellUi);
-                }
-            }
+            WallpaperBackground {}
             LockPlacementPreparer {}
 
             Loader {
@@ -126,21 +119,10 @@ ShellRoot {
         }
     }
 
-    function releaseShellUi() {
-        shellUiReleased = true;
-    }
-
-    Timer {
-        // A missing or hidden wallpaper must not hold up IPC or the rest of the UI.
-        interval: Timing.startupUiFallbackDelay
-        running: entrypoint.deferShellUi && !entrypoint.shellUiReleased
-        onTriggered: entrypoint.releaseShellUi()
-    }
-
     Loader {
         id: dmsShellLoader
-        active: !entrypoint.deferShellUi || entrypoint.shellUiReleased
-        asynchronous: false
+        active: true
+        asynchronous: true
         source: "DMSShell.qml"
     }
 

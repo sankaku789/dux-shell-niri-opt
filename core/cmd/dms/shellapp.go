@@ -40,9 +40,33 @@ type embeddedShell struct{}
 
 func (embeddedShell) Available() bool { return shellembed.Available() }
 
-func (embeddedShell) Extract(baseDir string) (string, error) { return shellembed.Extract(baseDir) }
+func persistentShellBaseDir(fallback string) string {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil || cacheDir == "" {
+		return fallback
+	}
+	return filepath.Join(cacheDir, "dms", "shell")
+}
 
-func (embeddedShell) Prune(baseDir, keep string) { shellembed.Prune(baseDir, keep) }
+func isManagedShellDir(configPath string) bool {
+	baseDir := persistentShellBaseDir("")
+	if baseDir == "" || configPath == "" {
+		return false
+	}
+	rel, err := filepath.Rel(baseDir, configPath)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func (embeddedShell) Extract(baseDir string) (string, error) {
+	return shellembed.Extract(persistentShellBaseDir(baseDir))
+}
+
+func (embeddedShell) Prune(baseDir, keep string) {
+	shellembed.Prune(persistentShellBaseDir(baseDir), keep)
+}
 
 type dmsBackend struct {
 	srv    *server.Server
@@ -174,8 +198,11 @@ func runtimeSwitchEnv(cfg launchSettings) []string {
 // creating it, which overflows the 4 MiB default and breaks early handlers (#4175).
 const qmlJSStackSize = 16 << 20
 
-func dmsExtraEnv(string) []string {
+func dmsExtraEnv(configPath string) []string {
 	var env []string
+	if os.Getenv("DMS_DISABLE_HOT_RELOAD") == "" && isManagedShellDir(configPath) {
+		env = append(env, "DMS_DISABLE_HOT_RELOAD=1")
+	}
 	if selfPath, err := os.Executable(); err == nil {
 		env = append(env, "DMS_EXECUTABLE="+selfPath)
 	}

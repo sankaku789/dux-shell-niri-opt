@@ -1485,7 +1485,7 @@ window-rule {
         if (!settings) {
             writeCursorProcess.cursorContent = "";
             writeCursorProcess.cursorPath = cursorPath;
-            writeCursorProcess.command = ["sh", "-c", `mkdir -p "${niriDmsDir}" && : > "${cursorPath}"`];
+            writeCursorProcess.command = ["sh", "-c", `mkdir -p "${niriDmsDir}" && { [ -f "${cursorPath}" ] && [ ! -s "${cursorPath}" ] || : > "${cursorPath}"; }`];
             writeCursorProcess.running = true;
             return;
         }
@@ -1499,7 +1499,7 @@ window-rule {
         if (isDefaultConfig) {
             writeCursorProcess.cursorContent = "";
             writeCursorProcess.cursorPath = cursorPath;
-            writeCursorProcess.command = ["sh", "-c", `mkdir -p "${niriDmsDir}" && : > "${cursorPath}"`];
+            writeCursorProcess.command = ["sh", "-c", `mkdir -p "${niriDmsDir}" && { [ -f "${cursorPath}" ] && [ ! -s "${cursorPath}" ] || : > "${cursorPath}"; }`];
             writeCursorProcess.running = true;
             return;
         }
