@@ -166,9 +166,11 @@ func (r *Readiness) wait(parent context.Context, timeout time.Duration, check fu
 		} else {
 			timer.Reset(delay)
 		}
-		// Keep polling tight during the initial startup window so READY=1 is not
+		// Keep polling tight (<=10ms) during the initial startup window so READY=1 is not
 		// delayed by coarse exponential backoff sleeps.
-		if attempts >= 20 {
+		if attempts < 20 {
+			delay = min(delay*2, 10*time.Millisecond)
+		} else {
 			delay = min(delay*2, 5*time.Second)
 		}
 		select {
