@@ -182,7 +182,7 @@ Item {
     Loader {
         id: dockLoader
         active: root.dockEnabled && SettingsData.dockConfigs.some(c => c.enabled !== false)
-        asynchronous: false
+        asynchronous: true
         source: "Modules/Dock/Dock.qml"
         onLoaded: {
             if (!item)

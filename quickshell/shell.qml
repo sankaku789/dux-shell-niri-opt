@@ -22,7 +22,8 @@ ShellRoot {
 
     readonly property bool disableHotReload: Quickshell.env("DMS_DISABLE_HOT_RELOAD") === "1" || Quickshell.env("DMS_DISABLE_HOT_RELOAD") === "true"
 
-    readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
+    readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
+    readonly property bool shellUiReady: shellReady && dmsShellLoader.status === Loader.Ready
 
     property bool blurredWallpaperReady: false
 
@@ -38,10 +39,13 @@ ShellRoot {
             DMSService.sendRequest("shell.ready", {
                 "pid": Quickshell.processId
             });
-            if (!blurredWallpaperReady) {
-                blurredWallpaperTimer.interval = 50;
-                blurredWallpaperTimer.restart();
-            }
+        }
+    }
+
+    onShellUiReadyChanged: {
+        if (shellUiReady && !blurredWallpaperReady) {
+            blurredWallpaperTimer.interval = 50;
+            blurredWallpaperTimer.restart();
         }
     }
 
@@ -63,8 +67,10 @@ ShellRoot {
         DC.Host.hyprlandFocusGrab = Qt.binding(() => CompositorService.useHyprlandFocusGrab);
         DC.Host.ownWindowDecorations = Qt.binding(() => SettingsData.floatingWindowTitleBars);
         void IconThemeService.ready;
-        // Start SNI registration even when no tray widget is visible.
-        void SystemTray.items;
+        // Start SNI registration even when no tray widget is visible, off the initial load critical path.
+        Qt.callLater(() => {
+            void SystemTray.items;
+        });
         blurredWallpaperTimer.start();
     }
 
@@ -90,8 +96,11 @@ ShellRoot {
         source: "ShellCore.qml"
     }
 
-    Lock {
-        id: sessionLock
+    Loader {
+        id: sessionLockLoader
+        active: true
+        asynchronous: true
+        source: "Modules/Lock/Lock.qml"
     }
 
     LazyLoader {
@@ -129,7 +138,12 @@ ShellRoot {
     Connections {
         target: dmsShellLoader.item
         function onLockRequested() {
-            sessionLock.activate();
+            if (sessionLockLoader.item) {
+                sessionLockLoader.item.activate();
+                return;
+            }
+            sessionLockLoader.asynchronous = false;
+            sessionLockLoader.item?.activate();
         }
     }
 
