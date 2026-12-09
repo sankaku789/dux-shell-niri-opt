@@ -809,7 +809,7 @@ Singleton {
     }
 
     Connections {
-        target: HyprlandService
+        target: CompositorService.isHyprland ? HyprlandService : null
         function onMonitorLayoutChanged() {
             root.outputs = root.buildOutputsMap();
         }

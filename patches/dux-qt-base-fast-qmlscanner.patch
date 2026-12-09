@@ -1,8 +1,241 @@
+diff --git a/src/core/diskcache.cpp b/src/core/diskcache.cpp
+index 29d6f0c..eafd516 100644
+--- a/src/core/diskcache.cpp
++++ b/src/core/diskcache.cpp
+@@ -1,5 +1,6 @@
+ #include "diskcache.hpp"
+ #include <algorithm>
++#include <atomic>
+ #include <chrono>
+ #include <utility>
+ 
+@@ -27,6 +28,7 @@
+ #include <qthreadpool.h>
+ #include <qtimer.h>
+ #include <qtypes.h>
++#include <qvector.h>
+ 
+ #include "logcat.hpp"
+ #include "paths.hpp"
+@@ -75,7 +77,9 @@ void unpack(const QString& packPath, const QString& cachePath) {
+ 	auto pack = QFile(packPath);
+ 	if (!pack.open(QFile::ReadOnly)) return;
+ 
+-	auto stream = QDataStream(&pack);
++	const QByteArray raw = pack.readAll();
++	pack.close();
++	auto stream = QDataStream(raw);
+ 	QString configPath;
+ 
+ 	if (!readHeader(stream, configPath)) {
+@@ -89,23 +93,50 @@ void unpack(const QString& packPath, const QString& cachePath) {
+ 
+ 	auto timer = QElapsedTimer();
+ 	timer.start();
+-	auto restored = 0;
+ 
+-	// On a disk too slow to beat compiling, the engine compiles what is left.
+-	while (!stream.atEnd() && timer.durationElapsed() < RESTORE_BUDGET) {
++	struct PackEntry {
+ 		QString name;
+ 		qint64 lastUsed = 0;
+ 		QByteArray data;
+-		stream >> name >> lastUsed >> data;
+-
+-		const auto valid = stream.status() == QDataStream::Ok && !name.isEmpty() && !name.contains('/');
+-		if (!valid || !writeEntry(staging.filePath(name), data, lastUsed)) {
++	};
++	QVector<PackEntry> entries;
++	entries.reserve(600);
++
++	while (!stream.atEnd()) {
++		PackEntry entry;
++		stream >> entry.name >> entry.lastUsed >> entry.data;
++		const auto valid =
++		    stream.status() == QDataStream::Ok && !entry.name.isEmpty() && !entry.name.contains('/');
++		if (!valid) {
+ 			qCWarning(logDiskCache) << "Could not restore the qml cache from" << packPath;
+ 			staging.removeRecursively();
+ 			return;
+ 		}
++		entries.push_back(std::move(entry));
++	}
+ 
+-		restored++;
++	const QString stagingPrefix = staging.path() % '/';
++	std::atomic<bool> ok = true;
++	QThreadPool pool;
++	const auto workers = std::min<int>(pool.maxThreadCount(), std::max<int>(1, static_cast<int>(entries.size()) / 16));
++	for (int w = 0; w < workers; ++w) {
++		pool.start([&entries, &stagingPrefix, &ok, w, workers] {
++			for (qsizetype i = w; i < entries.size(); i += workers) {
++				if (!ok.load(std::memory_order_relaxed)) return;
++				const auto& e = entries[i];
++				if (!writeEntry(stagingPrefix % e.name, e.data, e.lastUsed)) {
++					ok.store(false, std::memory_order_relaxed);
++					return;
++				}
++			}
++		});
++	}
++	pool.waitForDone();
++
++	if (!ok.load()) {
++		qCWarning(logDiskCache) << "Could not restore the qml cache from" << packPath;
++		staging.removeRecursively();
++		return;
+ 	}
+ 
+ 	if (!QDir().rename(staging.path(), cachePath)) {
+@@ -113,8 +144,8 @@ void unpack(const QString& packPath, const QString& cachePath) {
+ 		return;
+ 	}
+ 
+-	qCInfo(logDiskCache) << "Restored" << restored << "qml cache entries in" << timer.elapsed()
+-	                     << "ms, complete:" << stream.atEnd();
++	qCInfo(logDiskCache) << "Restored" << entries.size() << "qml cache entries in" << timer.elapsed()
++	                     << "ms, complete: true";
+ }
+ 
+ // Killed shells leave their mirror and cache in the runtime dir, which is memory.
+diff --git a/src/core/qmlglobal.cpp b/src/core/qmlglobal.cpp
+index 0814252..83056ab 100644
+--- a/src/core/qmlglobal.cpp
++++ b/src/core/qmlglobal.cpp
+@@ -1,4 +1,7 @@
+ #include "qmlglobal.hpp"
++#include <qfile.h>
++#include <qjsondocument.h>
++#include <qjsonobject.h>
+ #include <utility>
+ 
+ #include <qclipboard.h>
+@@ -454,3 +457,90 @@ QObject* QuickshellGlobal::createStringMap() {
+ 	QJSEngine::setObjectOwnership(map, QJSEngine::JavaScriptOwnership);
+ 	return map;
+ }
++
++namespace {
++struct TranslationCatalog {
++	QHash<QString, QString> exact;
++	QHash<QString, QString> any;
++};
++
++QHash<QString, TranslationCatalog>& translationCatalogs() {
++	static QHash<QString, TranslationCatalog> catalogs;
++	return catalogs;
++}
++} // namespace
++
++qint32 QuickshellGlobal::loadTranslationCatalog(const QString& catalogId, const QUrl& fileUrl) {
++	QString localPath = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
++	if (localPath.startsWith(QLatin1String("file://"))) localPath = localPath.sliced(7);
++	if (localPath.isEmpty()) return -1;
++
++	QFile file(localPath);
++	if (!file.open(QFile::ReadOnly)) return -1;
++
++	QJsonParseError err;
++	const auto doc = QJsonDocument::fromJson(file.readAll(), &err);
++	if (err.error != QJsonParseError::NoError || !doc.isObject()) return -1;
++
++	const auto rootObj = doc.object();
++	TranslationCatalog cat;
++	cat.exact.reserve(rootObj.size());
++	cat.any.reserve(rootObj.size());
++
++	for (auto it = rootObj.constBegin(); it != rootObj.constEnd(); ++it) {
++		if (!it.value().isObject()) continue;
++		const QString ctx = it.key();
++		const auto bucket = it.value().toObject();
++		for (auto bit = bucket.constBegin(); bit != bucket.constEnd(); ++bit) {
++			const QString val = bit.value().toString();
++			if (val.isEmpty()) continue;
++			const QString term = bit.key();
++			QString key;
++			key.reserve(ctx.size() + 1 + term.size());
++			key.append(ctx);
++			key.append(QChar(u'\0'));
++			key.append(term);
++			cat.exact.insert(std::move(key), val);
++			if (!cat.any.contains(term)) cat.any.insert(term, val);
++		}
++	}
++
++	const auto count = static_cast<qint32>(rootObj.size());
++	translationCatalogs().insert(catalogId, std::move(cat));
++	return count;
++}
++
++void QuickshellGlobal::clearTranslationCatalog(const QString& catalogId) {
++	translationCatalogs().remove(catalogId);
++}
++
++QString QuickshellGlobal::lookupTranslation(const QString& catalogId, const QString& term, const QString& context) {
++	const auto& catalogs = translationCatalogs();
++	const auto cit = catalogs.constFind(catalogId);
++	if (cit == catalogs.constEnd()) return QString();
++
++	const auto& exact = cit->exact;
++	if (!context.isEmpty()) {
++		QString key;
++		key.reserve(context.size() + 1 + term.size());
++		key.append(context);
++		key.append(QChar(u'\0'));
++		key.append(term);
++		const auto it = exact.constFind(key);
++		if (it != exact.constEnd()) return it.value();
++	}
++	QString selfKey;
++	selfKey.reserve(term.size() * 2 + 1);
++	selfKey.append(term);
++	selfKey.append(QChar(u'\0'));
++	selfKey.append(term);
++	const auto sit = exact.constFind(selfKey);
++	return sit != exact.constEnd() ? sit.value() : QString();
++}
++
++QString QuickshellGlobal::lookupTranslationAny(const QString& catalogId, const QString& term) {
++	const auto& catalogs = translationCatalogs();
++	const auto cit = catalogs.constFind(catalogId);
++	if (cit == catalogs.constEnd()) return QString();
++	return cit->any.value(term);
++}
+diff --git a/src/core/qmlglobal.hpp b/src/core/qmlglobal.hpp
+index 1918ca1..6e67e13 100644
+--- a/src/core/qmlglobal.hpp
++++ b/src/core/qmlglobal.hpp
+@@ -316,6 +316,10 @@ public:
+ 	/// > //@ endif
+ 	/// > ```
+ 	Q_INVOKABLE static bool hasQtVersion(qint32 major, qint32 minor);
++	Q_INVOKABLE static qint32 loadTranslationCatalog(const QString& catalogId, const QUrl& fileUrl);
++	Q_INVOKABLE static void clearTranslationCatalog(const QString& catalogId);
++	Q_INVOKABLE static QString lookupTranslation(const QString& catalogId, const QString& term, const QString& context);
++	Q_INVOKABLE static QString lookupTranslationAny(const QString& catalogId, const QString& term);
+ 
+ 	void clearReloadPopupInhibit() { this->mInhibitReloadPopup = false; }
+ 	[[nodiscard]] bool isReloadPopupInhibited() const { return this->mInhibitReloadPopup; }
 diff --git a/src/core/scan.cpp b/src/core/scan.cpp
-index 934b4ba..7da991f 100644
+index 934b4ba..0de58a7 100644
 --- a/src/core/scan.cpp
 +++ b/src/core/scan.cpp
-@@ -36,6 +36,26 @@ void collectSourceFiles(const QString& line, QVector<QString>& sources) {
+@@ -1,5 +1,6 @@
+ #include "scan.hpp"
+ #include <cmath>
++#include <latch>
+ #include <utility>
+ 
+ #include <qcontainerfwd.h>
+@@ -16,6 +17,7 @@
+ #include <qpair.h>
+ #include <qstring.h>
+ #include <qtextstream.h>
++#include <qthreadpool.h>
+ 
+ #include "logcat.hpp"
+ #include "scanenv.hpp"
+@@ -36,6 +38,26 @@ void collectSourceFiles(const QString& line, QVector<QString>& sources) {
  	}
  }
  
@@ -29,7 +262,35 @@ index 934b4ba..7da991f 100644
  QString sourceFilePath(const QDir& root, const QDir& current, const QString& source) {
  	if (!source.startsWith("root:")) return current.filePath(source);
  
-@@ -66,10 +86,10 @@ bool QmlScanner::hasFileContentChanged(const QString& path) const {
+@@ -46,11 +68,20 @@ QString sourceFilePath(const QDir& root, const QDir& current, const QString& sou
+ 
+ } // namespace
+ 
++static QByteArray fastContentFingerprint(const QByteArray& data) {
++	QByteArray fp(16, Qt::Uninitialized);
++	const quint64 h = static_cast<quint64>(qHash(data, 0x9e3779b9u));
++	const quint64 sz = static_cast<quint64>(data.size());
++	memcpy(fp.data(), &h, sizeof(h));
++	memcpy(fp.data() + sizeof(h), &sz, sizeof(sz));
++	return fp;
++}
++
+ bool QmlScanner::readAndHashFile(const QString& path, QByteArray& data) {
+ 	auto file = QFile(path);
+ 	if (!file.open(QFile::ReadOnly)) return false;
+ 	data = file.readAll();
+-	this->fileHashes.insert(path, QCryptographicHash::hash(data, QCryptographicHash::Md5));
++	this->fileHashes.insert(path, fastContentFingerprint(data));
+ 	return true;
+ }
+ 
+@@ -61,15 +92,19 @@ bool QmlScanner::hasFileContentChanged(const QString& path) const {
+ 	auto file = QFile(path);
+ 	if (!file.open(QFile::ReadOnly)) return true;
+ 
+-	auto newHash = QCryptographicHash::hash(file.readAll(), QCryptographicHash::Md5);
++	auto newHash = fastContentFingerprint(file.readAll());
+ 	return newHash != it.value();
  }
  
  void QmlScanner::scanDir(const QDir& dir) {
@@ -38,12 +299,240 @@ index 934b4ba..7da991f 100644
 -
  	const auto& path = dir.path();
 +	if (this->scannedDirSet.contains(path)) return;
++	if (this->bfsQueue != nullptr) {
++		this->bfsQueue->push_back(dir);
++		return;
++	}
 +	this->scannedDirSet.insert(path);
 +	this->scannedDirs.push_back(dir);
  
  	qCDebug(logQmlScanner) << "Scanning directory" << path;
  
-@@ -148,7 +168,8 @@ void QmlScanner::scanDir(const QDir& dir) {
+@@ -82,7 +117,23 @@ void QmlScanner::scanDir(const QDir& dir) {
+ 	bool seenQmldir = false;
+ 	auto entries = QVector<Entry>();
+ 
+-	for (auto& name: dir.entryList(QDir::Files | QDir::NoDotAndDotDot)) {
++	const auto fileNames = dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
++
++	struct ParallelQml {
++		QString name;
++		QString fullPath;
++		QByteArray fingerprint;
++		QVector<QString> imports;
++		QVector<QString> sources;
++		bool ok = false;
++		bool needsMainThread = false;
++		bool singleton = false;
++		bool internal = false;
++	};
++
++	QVector<ParallelQml> qmlBatch;
++	QVector<QString> jsonNames;
++	for (const auto& name: fileNames) {
+ 		if (name == "qmldir") {
+ 			qCDebug(
+ 			    logQmlScanner
+@@ -90,20 +141,188 @@ void QmlScanner::scanDir(const QDir& dir) {
+ 			  << path;
+ 			seenQmldir = true;
+ 		} else if (name.at(0).isUpper() && name.endsWith(".qml")) {
+-			auto& entry = entries.emplaceBack();
+-
+-			if (this->scanQmlFile(dir.filePath(name), entry.singleton, entry.internal)) {
+-				entry.name = name;
+-			} else {
+-				entries.pop_back();
++			const auto fullPath = dir.filePath(name);
++			if (!this->scannedFileSet.contains(fullPath)) {
++				ParallelQml item;
++				item.name = name;
++				item.fullPath = fullPath;
++				qmlBatch.push_back(std::move(item));
+ 			}
+ 		} else if (name.at(0).isUpper() && name.endsWith(".qml.json")) {
+-			if (this->scanQmlJson(dir.filePath(name))) {
+-				entries.push_back({
+-				    .name = name.first(name.length() - 5),
+-				    .singleton = true,
++			jsonNames.push_back(name);
++		}
++	}
++
++	if (qmlBatch.size() >= 4) {
++		const QDir rootDir = this->rootPath;
++		auto* pool = QThreadPool::globalInstance();
++		const auto workers = std::min<qsizetype>(std::max(1, pool->maxThreadCount()), qmlBatch.size());
++		auto runWorker = [&qmlBatch, &rootDir, workers](qsizetype w) {
++			for (qsizetype i = w; i < qmlBatch.size(); i += workers) {
++				auto& item = qmlBatch[i];
++				QFile file(item.fullPath);
++				if (!file.open(QFile::ReadOnly)) continue;
++				const QByteArray fileData = file.readAll();
++				if (fileData.contains("//@ if ") || fileData.contains("//@ endif")) {
++					item.needsMainThread = true;
++					continue;
++				}
++				item.fingerprint = fastContentFingerprint(fileData);
++				item.ok = true;
++
++				qsizetype pos = 0;
++				const qsizetype len = fileData.size();
++				while (pos < len) {
++					qsizetype nl = fileData.indexOf('\n', pos);
++					if (nl == -1) nl = len;
++					QByteArrayView raw(fileData.constData() + pos, nl - pos);
++					pos = nl + 1;
++					QByteArrayView trimmed = raw.trimmed();
++					if (trimmed.isEmpty()) continue;
++
++					if (!item.singleton && trimmed == "pragma Singleton") {
++						item.singleton = true;
++					} else if (trimmed.startsWith("import")) {
++						auto line = QString::fromUtf8(trimmed);
++						if (auto importCursor = line.indexOf(" qs."); importCursor != -1) {
++							importCursor += 4;
++							QString impPath;
++							bool valid = true;
++							while (importCursor != line.length()) {
++								auto c = line.at(importCursor);
++								if (c == '.') c = '/';
++								else if (c == ' ') break;
++								else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
++								           || (c >= '0' && c <= '9') || c == '_'))
++								{
++									valid = false;
++									break;
++								}
++								impPath.append(c);
++								importCursor += 1;
++							}
++							if (valid) item.imports.append(rootDir.filePath(impPath));
++						} else if (auto startQuot = line.indexOf('"');
++						           startQuot != -1 && line.length() >= startQuot + 3)
++						{
++							auto endQuot = line.indexOf('"', startQuot + 1);
++							if (endQuot != -1) {
++								item.imports.push_back(line.sliced(startQuot + 1, endQuot - startQuot - 1));
++							}
++						}
++					} else if (!item.internal && trimmed == "//@ pragma Internal") {
++						item.internal = true;
++					} else if (trimmed.contains('{')) {
++						break;
++					}
++				}
++				collectSourceFilesBytes(fileData, item.sources);
++			}
++		};
++
++		if (workers > 1) {
++			std::latch done(workers - 1);
++			for (qsizetype w = 1; w < workers; ++w) {
++				pool->start([&runWorker, &done, w] {
++					runWorker(w);
++					done.count_down();
+ 				});
+ 			}
++			runWorker(0);
++			done.wait();
++		} else {
++			runWorker(0);
++		}
++
++		QVector<QPair<QString, QVector<QString>>> deferredImports;
++		QVector<QVector<QString>> deferredSources;
++
++		for (auto& item: qmlBatch) {
++			if (item.needsMainThread) {
++				auto& entry = entries.emplaceBack();
++				if (this->scanQmlFile(item.fullPath, entry.singleton, entry.internal)) {
++					entry.name = item.name;
++				} else {
++					entries.pop_back();
++				}
++				continue;
++			}
++			if (!item.ok) {
++				qCWarning(logQmlScanner) << "Failed to open file" << item.fullPath;
++				continue;
++			}
++			this->scannedFileSet.insert(item.fullPath);
++			this->scannedFiles.push_back(item.fullPath);
++			this->fileHashes.insert(item.fullPath, std::move(item.fingerprint));
++			entries.push_back({
++			    .name = item.name,
++			    .singleton = item.singleton,
++			    .internal = item.internal,
++			});
++			if (!item.imports.isEmpty()) deferredImports.push_back({item.fullPath, std::move(item.imports)});
++			if (!item.sources.isEmpty()) deferredSources.push_back(std::move(item.sources));
++		}
++
++		for (const auto& [srcPath, imports]: deferredImports) {
++			for (const auto& import: imports) {
++				QString ipath;
++				if (import.startsWith("root:")) {
++					auto p = import.sliced(5);
++					if (p.startsWith('/')) p = p.sliced(1);
++					ipath = this->rootPath.filePath(p);
++				} else {
++					ipath = dir.filePath(import);
++				}
++				if (this->scannedDirSet.contains(ipath) || this->scannedFileSet.contains(ipath)) continue;
++				auto pathInfo = QFileInfo(ipath);
++				auto cpath = pathInfo.absoluteFilePath();
++				if (this->scannedDirSet.contains(cpath) || this->scannedFileSet.contains(cpath)) continue;
++				if (!pathInfo.exists()) {
++					qCWarning(logQmlScanner) << "Ignoring unresolvable import" << ipath << "from" << srcPath;
++					continue;
++				}
++				if (import.endsWith(".js") && pathInfo.isFile()) {
++					this->scannedFileSet.insert(cpath);
++					this->scannedFiles.push_back(cpath);
++					QByteArray jsData;
++					this->readAndHashFile(cpath, jsData);
++					continue;
++				}
++				if (!pathInfo.isDir()) continue;
++				this->scanDir(cpath);
++			}
++		}
++
++		for (const auto& sources: deferredSources) {
++			for (const auto& source: sources) {
++				if (source.contains("://")) continue;
++				const auto srcPath = sourceFilePath(this->rootPath, dir, source);
++				const auto slash = srcPath.lastIndexOf('/');
++				if (slash > 0 && this->scannedDirSet.contains(srcPath.left(slash))) continue;
++				const auto info = QFileInfo(srcPath);
++				const auto sdir = QDir::cleanPath(info.absolutePath());
++				if (this->scannedDirSet.contains(sdir)) continue;
++				if (!info.isFile() || !sdir.startsWith(this->rootPath.path())) continue;
++				this->scanDir(QDir(sdir));
++			}
++		}
++	} else {
++		for (const auto& item: qmlBatch) {
++			auto& entry = entries.emplaceBack();
++			if (this->scanQmlFile(item.fullPath, entry.singleton, entry.internal)) {
++				entry.name = item.name;
++			} else {
++				entries.pop_back();
++			}
++		}
++	}
++
++	for (const auto& name: jsonNames) {
++		if (this->scanQmlJson(dir.filePath(name))) {
++			entries.push_back({
++			    .name = name.first(name.length() - 5),
++			    .singleton = true,
++			});
+ 		}
+ 	}
+ 
+@@ -148,7 +367,8 @@ void QmlScanner::scanDir(const QDir& dir) {
  }
  
  bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& internal) {
@@ -53,7 +542,7 @@ index 934b4ba..7da991f 100644
  	this->scannedFiles.push_back(path);
  
  	qCDebug(logQmlScanner) << "Scanning qml file" << path;
-@@ -159,10 +180,62 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+@@ -159,10 +379,62 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
  		return false;
  	}
  
@@ -117,7 +606,7 @@ index 934b4ba..7da991f 100644
  	bool inHeader = true;
  	auto ifScopes = QVector<bool>();
  	bool sourceMasked = false;
-@@ -264,6 +337,7 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+@@ -264,6 +536,7 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
  	if (isOverridden) {
  		this->fileIntercepts.insert(path, overrideText);
  	}
@@ -125,17 +614,314 @@ index 934b4ba..7da991f 100644
  
  	if (logQmlScanner().isDebugEnabled() && !imports.isEmpty()) {
  		qCDebug(logQmlScanner) << "Found imports" << imports;
-@@ -293,7 +367,8 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+@@ -283,9 +556,11 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 		} else {
+ 			ipath = currentdir.filePath(import);
+ 		}
++		if (this->scannedDirSet.contains(ipath) || this->scannedFileSet.contains(ipath)) continue;
+ 
+ 		auto pathInfo = QFileInfo(ipath);
+ 		auto cpath = pathInfo.absoluteFilePath();
++		if (this->scannedDirSet.contains(cpath) || this->scannedFileSet.contains(cpath)) continue;
+ 
+ 		if (!pathInfo.exists()) {
+ 			qCWarning(logQmlScanner) << "Ignoring unresolvable import" << ipath << "from" << path;
+@@ -293,11 +568,10 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
  		}
  
  		if (import.endsWith(".js") && pathInfo.isFile()) {
 -			if (!this->scannedFiles.contains(cpath)) {
-+			if (!this->scannedFileSet.contains(cpath)) {
-+				this->scannedFileSet.insert(cpath);
- 				this->scannedFiles.push_back(cpath);
- 				QByteArray jsData;
- 				this->readAndHashFile(cpath, jsData);
-@@ -354,6 +429,7 @@ bool QmlScanner::scanQmlJson(const QString& path) {
+-				this->scannedFiles.push_back(cpath);
+-				QByteArray jsData;
+-				this->readAndHashFile(cpath, jsData);
+-			}
++			this->scannedFileSet.insert(cpath);
++			this->scannedFiles.push_back(cpath);
++			QByteArray jsData;
++			this->readAndHashFile(cpath, jsData);
+ 
+ 			continue;
+ 		}
+@@ -313,8 +587,12 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 	for (const auto& source: sources) {
+ 		if (source.contains("://")) continue;
+ 
+-		const auto info = QFileInfo(sourceFilePath(this->rootPath, currentdir, source));
++		const auto srcPath = sourceFilePath(this->rootPath, currentdir, source);
++		const auto slash = srcPath.lastIndexOf('/');
++		if (slash > 0 && this->scannedDirSet.contains(srcPath.left(slash))) continue;
++		const auto info = QFileInfo(srcPath);
+ 		const auto dir = QDir::cleanPath(info.absolutePath());
++		if (this->scannedDirSet.contains(dir)) continue;
+ 		if (!info.isFile() || !dir.startsWith(this->rootPath.path())) continue;
+ 
+ 		this->scanDir(QDir(dir));
+@@ -324,9 +602,264 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ }
+ 
+ void QmlScanner::scanQmlRoot(const QString& path) {
++	QVector<QDir> frontier;
++	this->bfsQueue = &frontier;
++
+ 	bool singleton = false;
+ 	bool internal = false;
+ 	this->scanQmlFile(path, singleton, internal);
++
++	struct WaveDir {
++		QDir dir;
++		bool seenQmldir = false;
++		qsizetype qmlStart = 0;
++		qsizetype qmlCount = 0;
++		QVector<QString> jsonNames;
++	};
++	struct ParallelQml {
++		QString name;
++		QString fullPath;
++		QByteArray fingerprint;
++		QVector<QString> imports;
++		QVector<QString> sources;
++		bool ok = false;
++		bool needsMainThread = false;
++		bool singleton = false;
++		bool internal = false;
++	};
++
++	const QDir rootDir = this->rootPath;
++	auto* pool = QThreadPool::globalInstance();
++
++	while (!frontier.isEmpty()) {
++		QVector<QDir> wave = std::move(frontier);
++		frontier.clear();
++
++		QVector<WaveDir> waveDirs;
++		waveDirs.reserve(wave.size());
++		QVector<ParallelQml> qmlBatch;
++
++		for (const auto& dir: wave) {
++			const auto dpath = dir.path();
++			if (this->scannedDirSet.contains(dpath)) continue;
++			this->scannedDirSet.insert(dpath);
++			this->scannedDirs.push_back(dir);
++
++			WaveDir wd;
++			wd.dir = dir;
++			wd.qmlStart = qmlBatch.size();
++			for (const auto& name: dir.entryList(QDir::Files | QDir::NoDotAndDotDot)) {
++				if (name == "qmldir") {
++					wd.seenQmldir = true;
++				} else if (name.at(0).isUpper() && name.endsWith(".qml")) {
++					const auto fullPath = dir.filePath(name);
++					if (!this->scannedFileSet.contains(fullPath)) {
++						ParallelQml item;
++						item.name = name;
++						item.fullPath = fullPath;
++						qmlBatch.push_back(std::move(item));
++					}
++				} else if (name.at(0).isUpper() && name.endsWith(".qml.json")) {
++					wd.jsonNames.push_back(name);
++				}
++			}
++			wd.qmlCount = qmlBatch.size() - wd.qmlStart;
++			waveDirs.push_back(std::move(wd));
++		}
++
++		if (!qmlBatch.isEmpty()) {
++			const auto workers = std::min<qsizetype>(std::max(1, pool->maxThreadCount()), qmlBatch.size());
++			auto runWorker = [&qmlBatch, &rootDir, workers](qsizetype w) {
++				for (qsizetype i = w; i < qmlBatch.size(); i += workers) {
++					auto& item = qmlBatch[i];
++					QFile file(item.fullPath);
++					if (!file.open(QFile::ReadOnly)) continue;
++					const QByteArray fileData = file.readAll();
++					if (fileData.contains("//@ if ") || fileData.contains("//@ endif")) {
++						item.needsMainThread = true;
++						continue;
++					}
++					item.fingerprint = fastContentFingerprint(fileData);
++					item.ok = true;
++
++					qsizetype pos = 0;
++					const qsizetype len = fileData.size();
++					while (pos < len) {
++						qsizetype nl = fileData.indexOf('\n', pos);
++						if (nl == -1) nl = len;
++						QByteArrayView raw(fileData.constData() + pos, nl - pos);
++						pos = nl + 1;
++						QByteArrayView trimmed = raw.trimmed();
++						if (trimmed.isEmpty()) continue;
++
++						if (!item.singleton && trimmed == "pragma Singleton") {
++							item.singleton = true;
++						} else if (trimmed.startsWith("import")) {
++							auto line = QString::fromUtf8(trimmed);
++							if (auto importCursor = line.indexOf(" qs."); importCursor != -1) {
++								importCursor += 4;
++								QString impPath;
++								bool valid = true;
++								while (importCursor != line.length()) {
++									auto c = line.at(importCursor);
++									if (c == '.') c = '/';
++									else if (c == ' ') break;
++									else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
++									           || (c >= '0' && c <= '9') || c == '_'))
++									{
++										valid = false;
++										break;
++									}
++									impPath.append(c);
++									importCursor += 1;
++								}
++								if (valid) item.imports.append(rootDir.filePath(impPath));
++							} else if (auto startQuot = line.indexOf('"');
++							           startQuot != -1 && line.length() >= startQuot + 3)
++							{
++								auto endQuot = line.indexOf('"', startQuot + 1);
++								if (endQuot != -1) {
++									item.imports.push_back(line.sliced(startQuot + 1, endQuot - startQuot - 1));
++								}
++							}
++						} else if (!item.internal && trimmed == "//@ pragma Internal") {
++							item.internal = true;
++						} else if (trimmed.contains('{')) {
++							break;
++						}
++					}
++					collectSourceFilesBytes(fileData, item.sources);
++				}
++			};
++
++			if (workers > 1 && qmlBatch.size() >= 4) {
++				std::latch done(workers - 1);
++				for (qsizetype w = 1; w < workers; ++w) {
++					pool->start([&runWorker, &done, w] {
++						runWorker(w);
++						done.count_down();
++					});
++				}
++				runWorker(0);
++				done.wait();
++			} else {
++				runWorker(0);
++			}
++		}
++
++		for (const auto& wd: waveDirs) {
++			struct Entry {
++				QString name;
++				bool singleton = false;
++				bool internal = false;
++			};
++			QVector<Entry> entries;
++
++			for (qsizetype i = wd.qmlStart; i < wd.qmlStart + wd.qmlCount; ++i) {
++				auto& item = qmlBatch[i];
++				if (item.needsMainThread) {
++					auto& entry = entries.emplaceBack();
++					if (this->scanQmlFile(item.fullPath, entry.singleton, entry.internal)) {
++						entry.name = item.name;
++					} else {
++						entries.pop_back();
++					}
++					continue;
++				}
++				if (!item.ok) {
++					qCWarning(logQmlScanner) << "Failed to open file" << item.fullPath;
++					continue;
++				}
++				if (this->scannedFileSet.contains(item.fullPath)) continue;
++				this->scannedFileSet.insert(item.fullPath);
++				this->scannedFiles.push_back(item.fullPath);
++				this->fileHashes.insert(item.fullPath, std::move(item.fingerprint));
++				entries.push_back({
++				    .name = item.name,
++				    .singleton = item.singleton,
++				    .internal = item.internal,
++				});
++
++				for (const auto& import: item.imports) {
++					QString ipath;
++					if (import.startsWith("root:")) {
++						auto p = import.sliced(5);
++						if (p.startsWith('/')) p = p.sliced(1);
++						ipath = this->rootPath.filePath(p);
++					} else {
++						ipath = wd.dir.filePath(import);
++					}
++					if (this->scannedDirSet.contains(ipath) || this->scannedFileSet.contains(ipath)) continue;
++					auto pathInfo = QFileInfo(ipath);
++					auto cpath = pathInfo.absoluteFilePath();
++					if (this->scannedDirSet.contains(cpath) || this->scannedFileSet.contains(cpath)) continue;
++					if (!pathInfo.exists()) {
++						qCWarning(logQmlScanner) << "Ignoring unresolvable import" << ipath << "from" << item.fullPath;
++						continue;
++					}
++					if (import.endsWith(".js") && pathInfo.isFile()) {
++						this->scannedFileSet.insert(cpath);
++						this->scannedFiles.push_back(cpath);
++						QByteArray jsData;
++						this->readAndHashFile(cpath, jsData);
++						continue;
++					}
++					if (!pathInfo.isDir()) continue;
++					frontier.push_back(QDir(cpath));
++				}
++
++				for (const auto& source: item.sources) {
++					if (source.contains("://")) continue;
++					const auto srcPath = sourceFilePath(this->rootPath, wd.dir, source);
++					const auto slash = srcPath.lastIndexOf('/');
++					if (slash > 0 && this->scannedDirSet.contains(srcPath.left(slash))) continue;
++					const auto info = QFileInfo(srcPath);
++					const auto sdir = QDir::cleanPath(info.absolutePath());
++					if (this->scannedDirSet.contains(sdir)) continue;
++					if (!info.isFile() || !sdir.startsWith(this->rootPath.path())) continue;
++					frontier.push_back(QDir(sdir));
++				}
++			}
++
++			for (const auto& name: wd.jsonNames) {
++				if (this->scanQmlJson(wd.dir.filePath(name))) {
++					entries.push_back({
++					    .name = name.first(name.length() - 5),
++					    .singleton = true,
++					});
++				}
++			}
++
++			if (!wd.seenQmldir) {
++				const auto& dpath = wd.dir.path();
++				QString qmldir;
++				auto stream = QTextStream(&qmldir);
++				if (dpath.startsWith(this->rootPath.path())) {
++					auto end = dpath.sliced(this->rootPath.path().length());
++					bool validMod = true;
++					for (auto& c: end) {
++						if (c == '/') c = '.';
++						else if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
++						         || (c >= '0' && c <= '9') || c == '_')
++						{
++						} else {
++							validMod = false;
++							break;
++						}
++					}
++					if (validMod) stream << "module qs" << end << '\n';
++				}
++				for (const auto& entry: entries) {
++					if (entry.internal) stream << "internal ";
++					if (entry.singleton) stream << "singleton ";
++					stream << entry.name.sliced(0, entry.name.length() - 4) << " 1.0 " << entry.name << '\n';
++				}
++				this->fileIntercepts.insert(wd.dir.filePath("qmldir"), qmldir);
++			}
++		}
++	}
++
++	this->bfsQueue = nullptr;
+ }
+ 
+ bool QmlScanner::scanQmlJson(const QString& path) {
+@@ -354,6 +887,7 @@ bool QmlScanner::scanQmlJson(const QString& path) {
  	qCDebug(logQmlScanner) << "Synthesized qml file for" << path << qPrintable("\n" + body);
  
  	this->fileIntercepts.insert(path.first(path.length() - 5), body);
@@ -144,7 +930,7 @@ index 934b4ba..7da991f 100644
  	return true;
  }
 diff --git a/src/core/scan.hpp b/src/core/scan.hpp
-index 7d807e1..7ca77da 100644
+index 7d807e1..5cc87ac 100644
 --- a/src/core/scan.hpp
 +++ b/src/core/scan.hpp
 @@ -6,6 +6,7 @@
@@ -155,12 +941,286 @@ index 7d807e1..7ca77da 100644
  #include <qvector.h>
  
  #include "logcat.hpp"
-@@ -39,6 +40,8 @@ public:
+@@ -39,6 +40,9 @@ public:
  
  private:
  	QDir rootPath;
 +	QSet<QString> scannedDirSet;
 +	QSet<QString> scannedFileSet;
++	QVector<QDir>* bfsQueue = nullptr;
  
  	bool scanQmlFile(const QString& path, bool& singleton, bool& internal);
  	bool scanQmlJson(const QString& path);
+diff --git a/src/core/toolsupport.cpp b/src/core/toolsupport.cpp
+index 648c0eb..5897ad6 100644
+--- a/src/core/toolsupport.cpp
++++ b/src/core/toolsupport.cpp
+@@ -3,6 +3,7 @@
+ #include <atomic>
+ #include <cerrno>
+ #include <filesystem>
++#include <latch>
+ #include <memory>
+ #include <system_error>
+ 
+@@ -35,6 +36,9 @@
+ #include <qt_windows.h> // NOLINT(misc-include-cleaner)
+ #else
+ #include <dlfcn.h>
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
+ #endif
+ 
+ #include "build.hpp"
+@@ -54,8 +58,45 @@ bool scannerVisited(const QmlScanner& scanner, const QString& prefix) {
+ 	    || std::any_of(scanner.fileIntercepts.keyBegin(), scanner.fileIntercepts.keyEnd(), under);
+ }
+ 
++struct MirrorIndex {
++	QHash<QString, QList<QPair<QString, QString>>> interceptsByDir;
++	QSet<QString> visitedDirs;
++};
++
++MirrorIndex buildMirrorIndex(const QDir& configRoot, const QmlScanner& scanner) {
++	MirrorIndex idx;
++	const QString rootPath = configRoot.path();
++	auto addAncestors = [&](const QString& dirPath) {
++		QString cur = dirPath;
++		while (cur.size() >= rootPath.size() && cur.startsWith(rootPath)) {
++			if (!idx.visitedDirs.contains(cur)) {
++				idx.visitedDirs.insert(cur);
++			} else {
++				break;
++			}
++			const auto slash = cur.lastIndexOf('/');
++			if (slash <= 0) break;
++			cur = cur.left(slash);
++		}
++	};
++
++	for (const auto& dir: scanner.scannedDirs) {
++		addAncestors(dir.path());
++	}
++	for (auto [path, text]: scanner.fileIntercepts.asKeyValueRange()) {
++		const auto slash = path.lastIndexOf('/');
++		if (slash <= 0) continue;
++		const QString dirPath = path.left(slash);
++		const QString name = path.sliced(slash + 1);
++		idx.interceptsByDir[dirPath].push_back({name, text});
++		addAncestors(dirPath);
++	}
++	return idx;
++}
++
+ // QFile::link writes a shortcut file on windows.
+ bool createSymlink(const QString& path, const QString& link) {
++#ifdef Q_OS_WIN
+ 	const auto source = QFileInfo(path);
+ 	const auto target = QFileInfo(link).filesystemFilePath();
+ 	std::error_code error;
+@@ -67,6 +108,9 @@ bool createSymlink(const QString& path, const QString& link) {
+ 	}
+ 
+ 	return !error;
++#else
++	return ::symlink(path.toLocal8Bit().constData(), link.toLocal8Bit().constData()) == 0;
++#endif
+ }
+ 
+ QString libraryPath() {
+@@ -127,15 +171,127 @@ QString QmlToolingSupport::updateMirror(
+ 
+ 	auto target = QDir(vfsPath % "/qs");
+ 	QList<Document> documents;
++	struct PendingWrite {
++		QString target;
++		QByteArray data;
++		bool fresh = false;
++	};
++	struct PendingLink {
++		QString source;
++		QString target;
++		bool fresh = false;
++	};
++	QList<PendingWrite> pendingWrites;
++	QList<PendingLink> pendingLinks;
++	const auto index = buildMirrorIndex(configRoot, scanner);
++
++	auto mirrorDirFast = [&](auto&& self, const QDir& source, const QDir& dst, bool parentFresh) -> bool {
++		bool fresh = parentFresh;
++		if (!parentFresh) {
++			auto targetInfo = QFileInfo(dst.path());
++			if (targetInfo.isSymLink() || (targetInfo.exists() && !targetInfo.isDir())) {
++				QmlToolingSupport::removeMirrorEntry(dst.path());
++				targetInfo.refresh();
++			}
++			fresh = !targetInfo.exists();
++		}
++
++		bool created = false;
++#ifndef Q_OS_WIN
++		if (parentFresh) {
++			const auto p = dst.path().toLocal8Bit();
++			created = (::mkdir(p.constData(), 0755) == 0 || errno == EEXIST);
++		}
++#endif
++		if (!created && !dst.mkpath(".")) {
++			qCCritical(logTooling) << "Could not create mirror dir at" << dst.path();
++			return false;
++		}
++
++		QSet<QString> names;
++		if (auto it = index.interceptsByDir.constFind(source.path()); it != index.interceptsByDir.constEnd()) {
++			for (const auto& [name, text]: it.value()) {
++				names.insert(name);
++				pendingWrites.push_back({dst.filePath(name), text.toUtf8(), fresh});
++			}
++		}
++
++		for (const auto& info: source.entryInfoList(QDir::AllEntries | QDir::NoDotAndDotDot)) {
++			const auto name = info.fileName();
++			if (names.contains(name)) continue;
++			names.insert(name);
++
++			const auto path = info.filePath();
++			const auto entryTarget = dst.filePath(name);
++
++			if (info.isDir()) {
++				if (!index.visitedDirs.contains(path)
++				    && (info.isSymLink() || !copyDocuments || info.lastModified().toSecsSinceEpoch() > 1))
++				{
++					pendingLinks.push_back({path, entryTarget, fresh});
++				} else {
++					if (!self(self, QDir(path), QDir(entryTarget), fresh)) return false;
++				}
++				continue;
++			}
++
++			const auto isDocument = name.endsWith(".qml") || name.endsWith(".js") || name.endsWith(".mjs");
++			if (!copyDocuments || !isDocument || info.lastModified().toSecsSinceEpoch() > 1) {
++				pendingLinks.push_back({path, entryTarget, fresh});
++			} else {
++				documents.append({.source = path, .target = entryTarget, .fresh = fresh});
++			}
++		}
+ 
+-	if (!QmlToolingSupport::mirrorDir(
+-	        scanner,
+-	        configRoot,
+-	        target,
+-	        copyDocuments ? &documents : nullptr
+-	    )
+-	    || !QmlToolingSupport::copyDocuments(documents))
+-	{
++		if (fresh) return true;
++
++		auto stale = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
++		for (const auto& name: dst.entryList(stale)) {
++			if (!names.contains(name)) QmlToolingSupport::removeMirrorEntry(dst.filePath(name));
++		}
++		return true;
++	};
++
++	if (!mirrorDirFast(mirrorDirFast, configRoot, target, false)) {
++		return QString();
++	}
++
++	const auto totalWork = pendingWrites.size() + pendingLinks.size();
++	if (totalWork > 0) {
++		auto* pool = QThreadPool::globalInstance();
++		const auto workers = std::min<qsizetype>(std::max(1, pool->maxThreadCount()), totalWork);
++		std::atomic<bool> ok = true;
++		auto runWorker = [&](qsizetype w) {
++			for (qsizetype i = w; i < pendingWrites.size(); i += workers) {
++				const auto& item = pendingWrites.at(i);
++				if (!QmlToolingSupport::writeMirrorFile(item.target, item.data, item.fresh)) {
++					ok.store(false, std::memory_order_relaxed);
++				}
++			}
++			for (qsizetype i = w; i < pendingLinks.size(); i += workers) {
++				const auto& item = pendingLinks.at(i);
++				if (!QmlToolingSupport::linkMirrorEntry(item.source, item.target, item.fresh)) {
++					ok.store(false, std::memory_order_relaxed);
++				}
++			}
++		};
++		if (workers > 1 && totalWork >= 8) {
++			std::latch done(workers - 1);
++			for (qsizetype w = 1; w < workers; ++w) {
++				pool->start([&runWorker, &done, w] {
++					runWorker(w);
++					done.count_down();
++				});
++			}
++			runWorker(0);
++			done.wait();
++		} else {
++			runWorker(0);
++		}
++		if (!ok.load(std::memory_order_relaxed)) return QString();
++	}
++
++	if (!documents.isEmpty() && !QmlToolingSupport::copyDocuments(documents)) {
+ 		return QString();
+ 	}
+ 
+@@ -294,10 +450,43 @@ bool QmlToolingSupport::writeMirrorFile(const QString& path, const QByteArray& d
+ 	// are all 1 in the nix store, so the mtime comes from the content. 2000..2030, never 0.
+ 	const auto hash = QCryptographicHash::hash(data, QCryptographicHash::Md5);
+ 	const auto secs = 946684800 + qFromBigEndian<quint32>(hash.constData()) % 946684800;
+-	const auto time = QDateTime::fromSecsSinceEpoch(secs);
+-	auto file = QFile(path);
+ 
+ 	if (fresh) {
++#ifndef Q_OS_WIN
++		const auto p = path.toLocal8Bit();
++		const int fd = ::open(p.constData(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
++		if (fd < 0) {
++			qCCritical(logTooling) << "Failed to write mirror file" << path;
++			return false;
++		}
++		const char* ptr = data.constData();
++		qsizetype remaining = data.size();
++		while (remaining > 0) {
++			const ssize_t n = ::write(fd, ptr, static_cast<size_t>(remaining));
++			if (n < 0) {
++				if (errno == EINTR) continue;
++				::close(fd);
++				qCCritical(logTooling) << "Failed to write mirror file" << path;
++				return false;
++			}
++			ptr += n;
++			remaining -= n;
++		}
++		struct timespec times[2];
++		times[0].tv_sec = 0;
++		times[0].tv_nsec = UTIME_OMIT;
++		times[1].tv_sec = static_cast<time_t>(secs);
++		times[1].tv_nsec = 0;
++		const bool ok = (::futimens(fd, times) == 0);
++		::close(fd);
++		if (!ok) {
++			qCCritical(logTooling) << "Failed to write mirror file" << path;
++			return false;
++		}
++		return true;
++#else
++		const auto time = QDateTime::fromSecsSinceEpoch(secs);
++		auto file = QFile(path);
+ 		// Unbuffered, or the write lands after the time is set.
+ 		if (!file.open(QFile::WriteOnly | QFile::Unbuffered) || file.write(data) != data.length()
+ 		    || !file.setFileTime(time, QFile::FileModificationTime))
+@@ -307,8 +496,12 @@ bool QmlToolingSupport::writeMirrorFile(const QString& path, const QByteArray& d
+ 		}
+ 
+ 		return true;
++#endif
+ 	}
+ 
++	const auto time = QDateTime::fromSecsSinceEpoch(secs);
++	auto file = QFile(path);
++
+ 	auto info = QFileInfo(path);
+ 	if (info.isSymLink() || (info.exists() && !info.isFile())) {
+ 		QmlToolingSupport::removeMirrorEntry(path);

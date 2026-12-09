@@ -310,24 +310,39 @@ Scope {
                 anchors.fill: parent
                 active: lockSurface.showBlurredInactive
                 asynchronous: false
-                sourceComponent: LockScreenBackground {
-                    screenName: lockSurface.currentScreenName
+                source: Qt.resolvedUrl("LockScreenBackground.qml")
+                onLoaded: {
+                    if (item)
+                        item.screenName = Qt.binding(() => lockSurface.currentScreenName);
                 }
             }
 
-            LockSurface {
+            Loader {
                 anchors.fill: parent
                 visible: lockSurface.isActiveScreen
-                lock: sessionLock
-                pam: sharedPam
-                sharedPasswordBuffer: root.sharedPasswordBuffer
-                inputRevealed: root.inputRevealed
-                onInputRevealRequested: revealed => root.inputRevealed = revealed
-                screenName: lockSurface.currentScreenName
-                isLocked: shouldLock
-                onUnlockRequested: root.unlock()
-                onPasswordChanged: newPassword => {
-                    root.sharedPasswordBuffer = newPassword;
+                asynchronous: false
+                Component.onCompleted: {
+                    setSource(Qt.resolvedUrl("LockSurface.qml"), {
+                        "lock": sessionLock,
+                        "pam": sharedPam,
+                        "sharedPasswordBuffer": root.sharedPasswordBuffer,
+                        "inputRevealed": root.inputRevealed,
+                        "screenName": lockSurface.currentScreenName,
+                        "isLocked": root.shouldLock
+                    });
+                }
+                onLoaded: {
+                    if (!item)
+                        return;
+                    item.sharedPasswordBuffer = Qt.binding(() => root.sharedPasswordBuffer);
+                    item.inputRevealed = Qt.binding(() => root.inputRevealed);
+                    item.screenName = Qt.binding(() => lockSurface.currentScreenName);
+                    item.isLocked = Qt.binding(() => root.shouldLock);
+                    item.inputRevealRequested.connect(revealed => root.inputRevealed = revealed);
+                    item.unlockRequested.connect(() => root.unlock());
+                    item.passwordChanged.connect(newPassword => {
+                        root.sharedPasswordBuffer = newPassword;
+                    });
                 }
             }
 
@@ -406,8 +421,10 @@ Scope {
         }
     }
 
-    LockScreenDemo {
-        id: demoWindow
+    LazyLoader {
+        id: demoWindowLoader
+        active: false
+        source: Qt.resolvedUrl("LockScreenDemo.qml")
     }
 
     IpcHandler {
@@ -436,7 +453,9 @@ Scope {
         function demo() {
             if (AdminPolicy.disableLockIpcUnlock)
                 return;
-            demoWindow.showDemo();
+            demoWindowLoader.active = true;
+            if (demoWindowLoader.item)
+                demoWindowLoader.item.showDemo();
         }
 
         function isLocked(): bool {

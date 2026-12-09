@@ -28,7 +28,7 @@ func TestReadinessBackoffAndSuccess(t *testing.T) {
 			return len(checks) == 11, nil
 		})
 		require.NoError(t, err)
-		for i, ms := range []int{20, 40, 80, 160, 320, 640, 1280, 2560, 5120, 10120, 15120} {
+		for i, ms := range []int{0, 5, 15, 35, 75, 155, 315, 635, 1275, 2555, 5115} {
 			require.Equal(t, time.Duration(ms)*time.Millisecond, checks[i])
 		}
 		time.Sleep(time.Minute)

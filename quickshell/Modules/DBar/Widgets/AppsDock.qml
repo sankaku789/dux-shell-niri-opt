@@ -90,33 +90,29 @@ BasePill {
     Loader {
         id: appMenuLoader
         active: false
+        asynchronous: false
         property bool folderMode: false
-        readonly property DockContextMenuBase menu: item as DockContextMenuBase
-        sourceComponent: folderMode ? folderMenuComponent : appMenuComponent
-    }
-    Component {
-        id: appMenuComponent
-        DockContextMenu {
-            options: root.appOptions
-        }
-    }
-    Component {
-        id: folderMenuComponent
-        DockFolderMenu {
-            options: root.appOptions
+        readonly property var menu: item
+        source: folderMode ? Qt.resolvedUrl("../../Dock/DockFolderMenu.qml") : Qt.resolvedUrl("../../Dock/DockContextMenu.qml")
+        onLoaded: {
+            if (item)
+                item.options = Qt.binding(() => root.appOptions);
         }
     }
     Loader {
         id: trashMenuLoader
         active: false
-        sourceComponent: DockTrashContextMenu {
-            options: root.appOptions
+        asynchronous: false
+        source: Qt.resolvedUrl("../../Dock/DockTrashContextMenu.qml")
+        onLoaded: {
+            if (item)
+                item.options = Qt.binding(() => root.appOptions);
         }
     }
     QtObject {
         id: appMenu
         readonly property bool visible: appMenuLoader.menu?.visible ?? false
-        readonly property DockFolderMenu folderMenu: appMenuLoader.menu as DockFolderMenu
+        readonly property var folderMenu: appMenuLoader.folderMode ? appMenuLoader.item : null
 
         function closeFolder() {
             folderMenu?.close();
@@ -142,8 +138,7 @@ BasePill {
         function showForButton(button, data, dockHeight, hidePinOption, entry, dockScreen, parentDockApps) {
             appMenuLoader.folderMode = false;
             appMenuLoader.active = true;
-            const menu = appMenuLoader.item as DockContextMenu;
-            menu.showForButton(button, data, dockHeight, hidePinOption, entry, dockScreen, parentDockApps);
+            appMenuLoader.item.showForButton(button, data, dockHeight, hidePinOption, entry, dockScreen, parentDockApps);
         }
     }
     QtObject {

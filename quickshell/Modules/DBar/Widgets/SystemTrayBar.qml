@@ -978,19 +978,25 @@ BasePill {
                 anchors.centerIn: parent
                 width: parent.width - overflowContent.popupPadding * 2
                 height: parent.height - overflowContent.popupPadding * 2
-                contentWidth: menuGrid.implicitWidth
-                contentHeight: menuGrid.implicitHeight
+                contentWidth: menuGridLoader.item?.implicitWidth ?? 0
+                contentHeight: menuGridLoader.item?.implicitHeight ?? 0
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
                 interactive: root.useSingleLineOverflowPopup && (overflowContent.popupUsesVerticalLine ? contentHeight > height : contentWidth > width)
 
-                TrayOverflowGrid {
-                    id: menuGrid
-                    bar: root
-                    overflowPopout: root.overflowPopoutRef
-                    popupUsesVerticalLine: overflowContent.popupUsesVerticalLine
+                Loader {
+                    id: menuGridLoader
+                    asynchronous: false
+                    source: Qt.resolvedUrl("TrayOverflowGrid.qml")
                     anchors.verticalCenter: overflowContent.popupUsesVerticalLine ? undefined : parent.verticalCenter
                     anchors.horizontalCenter: overflowContent.popupUsesVerticalLine ? parent.horizontalCenter : undefined
+                    onLoaded: {
+                        if (!item)
+                            return;
+                        item.bar = root;
+                        item.overflowPopout = Qt.binding(() => root.overflowPopoutRef);
+                        item.popupUsesVerticalLine = Qt.binding(() => overflowContent.popupUsesVerticalLine);
+                    }
                 }
             }
         }
@@ -1047,10 +1053,10 @@ BasePill {
         Item {
             id: trayMenuContentRoot
             focus: true
-            property alias entryStack: trayContent.entryStack
+            property alias entryStack: trayContentLoader.entryStack
 
-            readonly property real _rawW: Math.min(Theme.launcherWidthMicro, Math.max(Theme.fieldDefaultWidth, trayContent.implicitWidth + BarMetrics.menuPadding * 2))
-            readonly property real _rawH: Math.min(Math.max(BarMetrics.menuRowHeight, trayContent.implicitHeight + BarMetrics.menuPadding * 2), Math.max(BarMetrics.menuRowHeight, (root.parentScreen?.height || Theme.launcherHeightDefault) - Theme.spacingXL))
+            readonly property real _rawW: Math.min(Theme.launcherWidthMicro, Math.max(Theme.fieldDefaultWidth, (trayContentLoader.item?.implicitWidth ?? 0) + BarMetrics.menuPadding * 2))
+            readonly property real _rawH: Math.min(Math.max(BarMetrics.menuRowHeight, (trayContentLoader.item?.implicitHeight ?? 0) + BarMetrics.menuPadding * 2), Math.max(BarMetrics.menuRowHeight, (root.parentScreen?.height || Theme.launcherHeightDefault) - Theme.spacingXL))
 
             implicitWidth: _rawW
             implicitHeight: _rawH
@@ -1060,29 +1066,38 @@ BasePill {
             Component.onCompleted: {
                 trayMenuState.computedWidth = implicitWidth;
                 trayMenuState.computedHeight = implicitHeight;
-                trayContent.forceActiveFocus();
+                if (trayContentLoader.item)
+                    trayContentLoader.item.forceActiveFocus();
             }
 
-            Keys.forwardTo: [trayContent]
+            Keys.forwardTo: trayContentLoader.item ? [trayContentLoader.item] : []
 
             DFlickable {
                 id: menuFlickable
                 anchors.fill: parent
                 anchors.margins: BarMetrics.menuPadding
                 contentWidth: width
-                contentHeight: trayContent.implicitHeight
+                contentHeight: trayContentLoader.item?.implicitHeight ?? 0
                 clip: true
                 interactive: contentHeight > height
 
-                TrayMenuContent {
-                    id: trayContent
+                Loader {
+                    id: trayContentLoader
+                    property var entryStack: item?.entryStack ?? []
                     width: menuFlickable.width
-                    trayItem: trayMenuState.trayItem
-                    menuHandle: trayMenuState.menuHandle
-                    anchorWindow: root.trayMenuPopoutRef?.contentWindow ?? null
-                    bar: root
-                    onCloseRequested: trayMenuState.close()
-                    onActionTriggered: pendingActionCloseTimer.restart()
+                    asynchronous: false
+                    source: Qt.resolvedUrl("TrayMenuContent.qml")
+                    onLoaded: {
+                        if (!item)
+                            return;
+                        item.trayItem = Qt.binding(() => trayMenuState.trayItem);
+                        item.menuHandle = Qt.binding(() => trayMenuState.menuHandle);
+                        item.anchorWindow = Qt.binding(() => root.trayMenuPopoutRef?.contentWindow ?? null);
+                        item.bar = root;
+                        item.closeRequested.connect(() => trayMenuState.close());
+                        item.actionTriggered.connect(() => pendingActionCloseTimer.restart());
+                        item.forceActiveFocus();
+                    }
                 }
             }
         }

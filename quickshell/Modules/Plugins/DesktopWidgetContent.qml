@@ -1,7 +1,6 @@
 import QtQuick
 import qs.Common
 import qs.Services
-import qs.Modules.Lock.Widgets
 
 Loader {
     id: root
@@ -23,17 +22,17 @@ Loader {
         case "systemMonitor":
             return Qt.createComponent("../BuiltinDesktopPlugins/SystemMonitorWidget.qml");
         case "lockDate":
-            return lockDateComponent;
+            return Qt.createComponent("../Lock/Widgets/LockDateWidget.qml");
         case "lockAuth":
-            return lockAuthComponent;
+            return Qt.createComponent("../Lock/Widgets/LockAuthWidget.qml");
         case "lockNotifications":
-            return lockNotificationsComponent;
+            return Qt.createComponent("../Lock/Widgets/LockNotificationsWidget.qml");
         case "lockStatus":
-            return lockStatusComponent;
+            return Qt.createComponent("../Lock/Widgets/LockStatusWidget.qml");
         case "lockPower":
-            return lockPowerComponent;
+            return Qt.createComponent("../Lock/Widgets/LockPowerWidget.qml");
         case "greeterSession":
-            return greeterSessionComponent;
+            return Qt.createComponent("../Lock/Widgets/GreeterSessionWidget.qml");
         }
         return PluginService.pluginDesktopComponents[pluginId] ?? null;
     }
@@ -44,30 +43,6 @@ Loader {
     readonly property real contentDefaultWidth: item?.defaultWidth ?? ((item?.implicitWidth ?? 0) > 0 ? item.implicitWidth : 280)
     readonly property real contentDefaultHeight: item?.defaultHeight ?? ((item?.implicitHeight ?? 0) > 0 ? item.implicitHeight : 180)
     readonly property bool acceptsKeyboardFocus: item?.acceptsKeyboardFocus ?? false
-
-    property Component lockDateComponent: Component {
-        LockDateWidget {}
-    }
-
-    property Component lockAuthComponent: Component {
-        LockAuthWidget {}
-    }
-
-    property Component lockNotificationsComponent: Component {
-        LockNotificationsWidget {}
-    }
-
-    property Component lockStatusComponent: Component {
-        LockStatusWidget {}
-    }
-
-    property Component lockPowerComponent: Component {
-        LockPowerWidget {}
-    }
-
-    property Component greeterSessionComponent: Component {
-        GreeterSessionWidget {}
-    }
 
     onInstanceDataChanged: {
         if (!item || item.instanceData === undefined)

@@ -6,6 +6,7 @@ import Qt.labs.folderlistmodel
 import Quickshell
 import Quickshell.Io
 import qs.Services
+import "I18nStore.js" as I18nStore
 
 Singleton {
     id: root
@@ -31,11 +32,10 @@ Singleton {
     property var presentLocales: ({
             "en": Qt.locale("en")
         })
-    property var translations: ({})
+    readonly property bool _useNativeCatalog: typeof Quickshell.loadTranslationCatalog === "function"
+    property int _revision: 0
     property bool translationsLoaded: false
-    property var commonTranslations: ({})
     property bool commonTranslationsLoaded: false
-    property var pluginTranslations: ({})
 
     signal localeApplied
 
@@ -63,14 +63,17 @@ Singleton {
     FileView {
         id: translationLoader
         path: root._selectedPath
+        blockLoading: true
         printErrors: false
 
         onLoaded: {
             try {
-                root.translations = JSON.parse(text());
+                const parsed = JSON.parse(text());
+                I18nStore.setApp(parsed);
                 root.translationsLoaded = true;
+                root._revision++;
                 root._probeQueue = [];
-                log.info(`I18n: Loaded translations for '${root._resolvedLocale}' (${Object.keys(root.translations).length} contexts)`);
+                log.info(`I18n: Loaded translations for '${root._resolvedLocale}' (${Object.keys(parsed).length} contexts)`);
                 root._pickCommonTranslation();
                 root.localeApplied();
             } catch (e) {
@@ -98,14 +101,17 @@ Singleton {
     FileView {
         id: commonTranslationLoader
         path: root._commonSelectedPath
+        blockLoading: true
         printErrors: false
 
         onLoaded: {
             try {
-                root.commonTranslations = JSON.parse(text());
+                const parsed = JSON.parse(text());
+                I18nStore.setCommon(parsed);
                 root.commonTranslationsLoaded = true;
+                root._revision++;
                 root._commonProbeQueue = [];
-                log.info(`I18n: Loaded DCommon translations (${Object.keys(root.commonTranslations).length} contexts)`);
+                log.info(`I18n: Loaded DCommon translations (${Object.keys(parsed).length} contexts)`);
             } catch (e) {
                 log.warn("I18n: Error parsing DCommon translations:", e);
             }
@@ -119,8 +125,9 @@ Singleton {
             }
             root._commonProbeQueue = [];
             root._commonSelectedPath = "";
-            root.commonTranslations = ({});
+            I18nStore.setCommon(null);
             root.commonTranslationsLoaded = false;
+            root._revision++;
         }
     }
 
@@ -157,6 +164,34 @@ Singleton {
     }
 
     function _tryCurrentProbe() {
+        if (_useNativeCatalog) {
+            for (let i = _probeIndex; i < _probeQueue.length; i++) {
+                const cand = _probeQueue[i];
+                if (!cand)
+                    continue;
+                _resolvedLocale = cand;
+                if (cand.startsWith("en")) {
+                    _probeQueue = [];
+                    useLocale(cand, "");
+                    return;
+                }
+                const url = translationsFolder + "/" + cand + ".json";
+                const count = Quickshell.loadTranslationCatalog("app", url);
+                if (count >= 0) {
+                    _probeQueue = [];
+                    _selectedPath = "";
+                    translationsLoaded = true;
+                    _revision++;
+                    log.info(`I18n: Loaded translations for '${_resolvedLocale}' (${count} contexts)`);
+                    _pickCommonTranslation();
+                    localeApplied();
+                    return;
+                }
+            }
+            _probeQueue = [];
+            _fallbackToEnglish();
+            return;
+        }
         const cand = _probeQueue[_probeIndex];
         if (!cand) {
             _fallbackToEnglish();
@@ -193,12 +228,32 @@ Singleton {
     }
 
     function _selectTranslationFile(fileUrl) {
+        if (_useNativeCatalog) {
+            if (!fileUrl || String(fileUrl) === "") {
+                Quickshell.clearTranslationCatalog("app");
+                translationsLoaded = false;
+                _revision++;
+                return;
+            }
+            const count = Quickshell.loadTranslationCatalog("app", fileUrl);
+            if (count >= 0) {
+                translationsLoaded = true;
+                _revision++;
+                log.info(`I18n: Loaded translations for '${_resolvedLocale}' (${count} contexts)`);
+            } else {
+                Quickshell.clearTranslationCatalog("app");
+                translationsLoaded = false;
+                _revision++;
+            }
+            return;
+        }
         const previousPath = String(_selectedPath);
         _selectedPath = fileUrl;
         if (translationsLoaded && String(_selectedPath) === previousPath)
             return;
         translationsLoaded = false;
-        translations = ({});
+        I18nStore.setApp(null);
+        _revision++;
     }
 
     function _fallbackToEnglish() {
@@ -206,7 +261,11 @@ Singleton {
         _resolvedLocale = "en";
         _selectedPath = "";
         translationsLoaded = false;
-        translations = ({});
+        if (_useNativeCatalog)
+            Quickshell.clearTranslationCatalog("app");
+        else
+            I18nStore.setApp(null);
+        _revision++;
         _pickCommonTranslation();
         localeApplied();
     }
@@ -218,25 +277,47 @@ Singleton {
     function registerPluginTranslations(pluginId, table) {
         if (!pluginId || !table)
             return;
-        const next = Object.assign({}, pluginTranslations);
-        next[pluginId] = table;
-        pluginTranslations = next;
+        I18nStore.setPlugin(pluginId, table);
+        _revision++;
     }
 
     function unregisterPluginTranslations(pluginId) {
-        if (!(pluginId in pluginTranslations))
+        if (!(pluginId in I18nStore.pluginTables))
             return;
-        const next = Object.assign({}, pluginTranslations);
-        delete next[pluginId];
-        pluginTranslations = next;
+        I18nStore.removePlugin(pluginId);
+        _revision++;
     }
 
     function _tryCurrentCommonProbe() {
+        if (_useNativeCatalog) {
+            for (let i = _commonProbeIndex; i < _commonProbeQueue.length; i++) {
+                const cand = _commonProbeQueue[i];
+                if (!cand)
+                    continue;
+                const url = commonTranslationsFolder + "/" + cand + ".json";
+                const count = Quickshell.loadTranslationCatalog("common", url);
+                if (count >= 0) {
+                    _commonProbeQueue = [];
+                    _commonSelectedPath = "";
+                    commonTranslationsLoaded = true;
+                    _revision++;
+                    log.info(`I18n: Loaded DCommon translations (${count} contexts)`);
+                    return;
+                }
+            }
+            _commonProbeQueue = [];
+            _commonSelectedPath = "";
+            Quickshell.clearTranslationCatalog("common");
+            commonTranslationsLoaded = false;
+            _revision++;
+            return;
+        }
         const cand = _commonProbeQueue[_commonProbeIndex];
         if (!cand) {
             _commonSelectedPath = "";
-            commonTranslations = ({});
+            I18nStore.setCommon(null);
             commonTranslationsLoaded = false;
+            _revision++;
             return;
         }
         _commonSelectedPath = commonTranslationsFolder + "/" + cand + ".json";
@@ -248,8 +329,12 @@ Singleton {
         if (candidates.length === 0) {
             _commonProbeQueue = [];
             _commonSelectedPath = "";
-            commonTranslations = ({});
+            if (_useNativeCatalog)
+                Quickshell.clearTranslationCatalog("common");
+            else
+                I18nStore.setCommon(null);
             commonTranslationsLoaded = false;
+            _revision++;
             return;
         }
         _commonProbeQueue = candidates;
@@ -257,72 +342,49 @@ Singleton {
         _tryCurrentCommonProbe();
     }
 
-    readonly property var _termIndexes: ({})
-
-    onTranslationsChanged: delete _termIndexes["app"]
-    onCommonTranslationsChanged: delete _termIndexes["common"]
-    onPluginTranslationsChanged: {
-        for (const catalog of Object.keys(_termIndexes)) {
-            if (catalog.startsWith("plugin:"))
-                delete _termIndexes[catalog];
-        }
-    }
-
-    function _termIndex(catalog, table) {
-        const cached = _termIndexes[catalog];
-        if (cached)
-            return cached;
-        const index = {};
-        for (const c in table) {
-            const bucket = table[c];
-            if (!bucket)
-                continue;
-            for (const term in bucket) {
-                if (!index[term] && bucket[term])
-                    index[term] = bucket[term];
-            }
-        }
-        _termIndexes[catalog] = index;
-        return index;
-    }
-
-    function _exact(table, term, context) {
-        if (!table)
-            return "";
-        if (context && table[context] && table[context][term])
-            return table[context][term];
-        if (table[term] && table[term][term])
-            return table[term][term];
-        return "";
-    }
-
-    function _anyContext(catalog, table, term) {
-        if (!table)
-            return "";
-        return _termIndex(catalog, table)[term] || "";
-    }
-
-    function _lookup(catalog, table, term, context) {
-        return _exact(table, term, context) || _anyContext(catalog, table, term);
-    }
-
     // isRealContext is consumed by translations/extract_translations.py only:
     // pass a literal `true` (same line) to give (term, context) its own POEditor
     // translation slot. Lookup ignores it -- a real context exists as a bucket
     // in the export, a comment-only context does not.
     function tr(term, context, isRealContext) {
-        const app = translationsLoaded ? translations : null;
-        const appExact = _exact(app, term, context);
+        void _revision;
+        if (_useNativeCatalog) {
+            const ctx = context || "";
+            if (translationsLoaded) {
+                const appExact = Quickshell.lookupTranslation("app", term, ctx);
+                if (appExact)
+                    return appExact;
+            }
+            if (commonTranslationsLoaded) {
+                const commonExact = Quickshell.lookupTranslation("common", term, ctx);
+                if (commonExact)
+                    return commonExact;
+            }
+            if (translationsLoaded) {
+                const appAny = Quickshell.lookupTranslationAny("app", term);
+                if (appAny)
+                    return appAny;
+            }
+            if (commonTranslationsLoaded) {
+                const commonAny = Quickshell.lookupTranslationAny("common", term);
+                if (commonAny)
+                    return commonAny;
+            }
+            return term;
+        }
+        const app = translationsLoaded ? I18nStore.appTable : null;
+        const appExact = I18nStore.exact(app, term, context);
         if (appExact)
             return appExact;
-        const common = commonTranslationsLoaded ? commonTranslations : null;
-        return _exact(common, term, context) || _anyContext("app", app, term) || _anyContext("common", common, term) || term;
+        const common = commonTranslationsLoaded ? I18nStore.commonTable : null;
+        return I18nStore.exact(common, term, context) || I18nStore.anyContext("app", app, term) || I18nStore.anyContext("common", common, term) || term;
     }
 
     function trFor(pluginId, term, context, isRealContext) {
-        const table = pluginTranslations[pluginId];
+        void _revision;
+        const table = I18nStore.pluginTables[pluginId];
         if (table) {
-            const hit = _lookup("plugin:" + pluginId, table, term, context);
+            const hit = I18nStore.lookup("plugin:" + pluginId, table, term, context);
             if (hit)
                 return hit;
         }
@@ -360,10 +422,24 @@ Singleton {
     }
 
     function trContext(context, term) {
-        if (translationsLoaded && translations[context] && translations[context][term])
-            return translations[context][term];
-        if (commonTranslationsLoaded && commonTranslations[context] && commonTranslations[context][term])
-            return commonTranslations[context][term];
+        void _revision;
+        if (_useNativeCatalog) {
+            if (translationsLoaded) {
+                const hit = Quickshell.lookupTranslation("app", term, context || "");
+                if (hit)
+                    return hit;
+            }
+            if (commonTranslationsLoaded) {
+                const hit = Quickshell.lookupTranslation("common", term, context || "");
+                if (hit)
+                    return hit;
+            }
+            return term;
+        }
+        if (translationsLoaded && I18nStore.appTable && I18nStore.appTable[context] && I18nStore.appTable[context][term])
+            return I18nStore.appTable[context][term];
+        if (commonTranslationsLoaded && I18nStore.commonTable && I18nStore.commonTable[context] && I18nStore.commonTable[context][term])
+            return I18nStore.commonTable[context][term];
         return term;
     }
 }

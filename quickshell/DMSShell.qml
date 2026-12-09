@@ -5,13 +5,9 @@ import Quickshell
 import qs.Common
 import qs.Modals
 import qs.Modules
-import qs.Modules.Dock
 import qs.Modules.Lock
 import qs.Widgets
-import qs.Modules.Notifications.Popup
 import qs.Modules.OSD
-import qs.Modules.Settings.DisplayConfig
-import qs.Modules.Wellbeing
 import qs.Services
 
 Item {
@@ -30,6 +26,20 @@ Item {
     }
 
     property bool osdSurfacesLoaded: false
+    property bool postReadyLoaded: false
+    readonly property bool _shellConnected: DMSService.isConnected && DMSService.apiVersion >= 38
+    on_ShellConnectedChanged: {
+        if (!_shellConnected)
+            return;
+        if (!postReadyLoaded) {
+            postReadyTimer.interval = 50;
+            postReadyTimer.restart();
+        }
+        if (!osdSurfacesLoaded) {
+            osdStartupTimer.interval = 250;
+            osdStartupTimer.restart();
+        }
+    }
     readonly property var notificationPopupScreens: {
         const screens = SettingsData.notificationFocusedMonitor ? ShellLayout.realScreens : SettingsData.getFilteredScreens("notifications");
         if (!SettingsData.dankIslandEnabled)
@@ -43,30 +53,14 @@ Item {
         return screens.filter(screen => !SettingsData.dankIslandHandlesSystemOsd(screen));
     }
 
-    Variants {
-        model: ShellLayout.realScreens
-
-        DPopoutSurface {
-            required property var modelData
-            screen: modelData
-        }
-    }
-
-    Variants {
-        model: ShellLayout.realScreens
-
-        DTooltipSurface {
-            required property var modelData
-            screen: modelData
-        }
-    }
-
-    Variants {
-        model: ShellLayout.realScreens
-
-        DContextMenuSurface {
-            required property var modelData
-            screen: modelData
+    Loader {
+        id: postReadySurfacesLoader
+        active: root.postReadyLoaded
+        asynchronous: false
+        source: "PostReadySurfaces.qml"
+        onLoaded: {
+            if (item)
+                item.notificationPopupScreens = Qt.binding(() => root.notificationPopupScreens);
         }
     }
 
@@ -98,20 +92,16 @@ Item {
         delegate: Loader {
             id: fadeWindowLoader
             required property var modelData
-            readonly property FadeToLockWindow loadedWindow: item as FadeToLockWindow
+            readonly property var loadedWindow: item
             active: SettingsData.fadeToLockEnabled
             asynchronous: true
-
-            sourceComponent: FadeToLockWindow {
-                screen: fadeWindowLoader.modelData
-
-                onFadeCompleted: {
-                    IdleService.lockRequested();
-                }
-
-                onFadeCancelled: {
-                    root.log.debug("Fade to lock cancelled by user on screen:", fadeWindowLoader.modelData.name);
-                }
+            source: "Modules/Lock/FadeToLockWindow.qml"
+            onLoaded: {
+                if (!item)
+                    return;
+                item.screen = fadeWindowLoader.modelData;
+                item.fadeCompleted.connect(() => IdleService.lockRequested());
+                item.fadeCancelled.connect(() => root.log.debug("Fade to lock cancelled by user on screen:", fadeWindowLoader.modelData.name));
             }
 
             Connections {
@@ -145,20 +135,16 @@ Item {
         delegate: Loader {
             id: fadeDpmsWindowLoader
             required property var modelData
-            readonly property FadeToDpmsWindow loadedWindow: item as FadeToDpmsWindow
+            readonly property var loadedWindow: item
             active: SettingsData.fadeToDpmsEnabled
             asynchronous: true
-
-            sourceComponent: FadeToDpmsWindow {
-                screen: fadeDpmsWindowLoader.modelData
-
-                onFadeCompleted: {
-                    IdleService.requestMonitorOff();
-                }
-
-                onFadeCancelled: {
-                    root.log.debug("Fade to DPMS cancelled by user on screen:", fadeDpmsWindowLoader.modelData.name);
-                }
+            source: "Modules/Lock/FadeToDpmsWindow.qml"
+            onLoaded: {
+                if (!item)
+                    return;
+                item.screen = fadeDpmsWindowLoader.modelData;
+                item.fadeCompleted.connect(() => IdleService.requestMonitorOff());
+                item.fadeCancelled.connect(() => root.log.debug("Fade to DPMS cancelled by user on screen:", fadeDpmsWindowLoader.modelData.name));
             }
 
             Connections {
@@ -202,9 +188,10 @@ Item {
             id: breakOverlayLoader
             required property var modelData
             active: BreakReminderService.breakShown
-
-            BreakOverlay {
-                screen: breakOverlayLoader.modelData
+            source: "Modules/Wellbeing/BreakOverlay.qml"
+            onItemChanged: {
+                if (item)
+                    item.screen = breakOverlayLoader.modelData;
             }
         }
     }
@@ -247,8 +234,15 @@ Item {
     }
 
     Timer {
+        id: postReadyTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root.postReadyLoaded = true
+    }
+
+    Timer {
         id: osdStartupTimer
-        interval: Timing.settleSlow
+        interval: 4500
         repeat: false
         onTriggered: root.osdSurfacesLoaded = true
     }
@@ -256,35 +250,24 @@ Item {
     Component.onCompleted: {
         dockEnabled = true;
         loginSoundTimer.start();
+        postReadyTimer.start();
         osdStartupTimer.start();
 
-        // Touch display/portal singletons immediately; defer background services past first frame and shell.ready.
-        DisplayConfigState.hasOutputBackend;
+        // Touch portal/desktop singletons immediately; background services start on osdStartupTimer.
         PortalService.systemColorScheme;
         DesktopService.isSystemd;
-
-        Qt.callLater(() => {
-            if (SettingsData.controlCenterWidgets.some(widget => widget.id === "diskUsage" && widget.enabled !== false))
-                DgopService.initializeDiskMounts();
-            if (SettingsData.controlCenterWidgets.some(widget => widget.id === "user" && widget.enabled !== false && widget.uptime !== false))
-                DgopService.dgopAvailable;
-            PolkitService.polkitAvailable;
-            TrashService.count;
-            WallpaperCyclingService.cyclingActive;
-            ThemeAutoService.active;
-            WellbeingService.tracking;
-            BreakReminderService.enabled;
-        });
     }
 
     Loader {
         id: dockLoader
-        active: root.dockEnabled && root.core !== null && SettingsData.dockConfigs.some(c => c.enabled !== false)
+        active: root.postReadyLoaded && root.dockEnabled && root.core !== null && SettingsData.dockConfigs.some(c => c.enabled !== false)
         asynchronous: false
-
-        sourceComponent: Dock {
-            contextMenu: dockContextMenuLoader.item ? dockContextMenuLoader.item : null
-            trashContextMenu: dockTrashContextMenuLoader.item ? dockTrashContextMenuLoader.item : null
+        source: "Modules/Dock/Dock.qml"
+        onLoaded: {
+            if (!item)
+                return;
+            item.contextMenu = Qt.binding(() => dockContextMenuLoader.item ? dockContextMenuLoader.item : null);
+            item.trashContextMenu = Qt.binding(() => dockTrashContextMenuLoader.item ? dockTrashContextMenuLoader.item : null);
         }
     }
 
@@ -415,12 +398,6 @@ Item {
         function onPopoutClosed() {
             PopoutService.unloadNotificationCenter();
         }
-    }
-
-    Variants {
-        model: root.notificationPopupScreens
-
-        delegate: NotificationPopupManager {}
     }
 
     LazyLoader {
@@ -1044,7 +1021,7 @@ Item {
 
     Variants {
         id: notepadSlideoutVariants
-        model: SettingsData.getFilteredScreens("notepad")
+        model: root.osdSurfacesLoaded ? SettingsData.getFilteredScreens("notepad") : []
 
         delegate: DSlideout {
             id: notepadSlideout
@@ -1228,17 +1205,14 @@ Item {
         id: powerProfileModalLoader
 
         active: false
-
-        PowerProfileModal {
-            id: powerProfileModal
-
-            Component.onCompleted: {
-                PopoutService.powerProfileModal = powerProfileModal;
-            }
-        }
+        source: "Modals/PowerProfileModal.qml"
 
         Component.onCompleted: {
             PopoutService.powerProfileModalLoader = powerProfileModalLoader;
+        }
+        onItemChanged: {
+            if (item)
+                PopoutService.powerProfileModal = item;
         }
     }
 
@@ -1463,7 +1437,7 @@ Item {
 
     LazyLoader {
         id: niriOverviewOverlayLoader
-        active: CompositorService.isNiri && SettingsData.niriOverviewOverlayEnabled
+        active: CompositorService.isNiri && SettingsData.niriOverviewOverlayEnabled && (root.osdSurfacesLoaded || NiriService.inOverview)
         source: "Modules/WorkspaceOverlays/NiriOverviewOverlay.qml"
     }
 

@@ -244,13 +244,14 @@ Singleton {
     }
 
     Binding {
-        target: UmbrielService
+        target: root.isUmbriel ? UmbrielService : null
+        when: root.isUmbriel
         property: "active"
         value: root.isUmbriel
     }
 
     Connections {
-        target: UmbrielService
+        target: root.isUmbriel ? UmbrielService : null
         enabled: root.isUmbriel
         function onWorkspacesChanged() {
             root.workspaceStateChanged();
@@ -530,7 +531,7 @@ Singleton {
     }
 
     Connections {
-        target: MangoService
+        target: root.isMango ? MangoService : null
         enabled: root.isMango
         function onStateChanged() {
             root.scheduleSort();

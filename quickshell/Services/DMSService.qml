@@ -98,6 +98,7 @@ Singleton {
         if (!socketPath || socketPath.length === 0)
             return;
         requestSocket.connected = true;
+        subscribeSocket.connected = true;
     }
 
     DCommon.DSocket {

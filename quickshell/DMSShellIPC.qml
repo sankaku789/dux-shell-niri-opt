@@ -703,11 +703,12 @@ Item {
             if (!provider)
                 return "ERROR: No provider specified";
 
-            KeybindsService.loadCheatsheet(provider, path);
             root.hyprKeybindsModalLoaderRef.active = true;
 
             if (!root.hyprKeybindsModalLoaderRef.item)
                 return `KEYBINDS_TOGGLE_FAILED: ${provider}`;
+
+            root.hyprKeybindsModalLoaderRef.item.loadCheatsheet(provider, path);
 
             if (root.hyprKeybindsModalLoaderRef.item.shouldBeVisible)
                 root.hyprKeybindsModalLoaderRef.item.close();
@@ -724,12 +725,12 @@ Item {
             if (!provider)
                 return "ERROR: No provider specified";
 
-            KeybindsService.loadCheatsheet(provider, path);
             root.hyprKeybindsModalLoaderRef.active = true;
 
             if (!root.hyprKeybindsModalLoaderRef.item)
                 return `KEYBINDS_OPEN_FAILED: ${provider}`;
 
+            root.hyprKeybindsModalLoaderRef.item.loadCheatsheet(provider, path);
             root.hyprKeybindsModalLoaderRef.item.open();
             return path ? `KEYBINDS_OPEN_SUCCESS: ${provider} (${path})` : `KEYBINDS_OPEN_SUCCESS: ${provider}`;
         }
@@ -750,13 +751,12 @@ Item {
             if (!CompositorService.isHyprland)
                 return "HYPR_NOT_AVAILABLE";
 
-            KeybindsService.currentProvider = "hyprland";
-            KeybindsService.loadBinds();
             root.hyprKeybindsModalLoaderRef.active = true;
 
             if (!root.hyprKeybindsModalLoaderRef.item)
                 return "HYPR_KEYBINDS_OPEN_FAILED";
 
+            root.hyprKeybindsModalLoaderRef.item.loadHyprlandBinds();
             root.hyprKeybindsModalLoaderRef.item.open();
             return "HYPR_KEYBINDS_OPEN_SUCCESS";
         }
@@ -776,12 +776,12 @@ Item {
             if (!CompositorService.isHyprland)
                 return "HYPR_NOT_AVAILABLE";
 
-            KeybindsService.currentProvider = "hyprland";
-            KeybindsService.loadBinds();
             root.hyprKeybindsModalLoaderRef.active = true;
 
             if (!root.hyprKeybindsModalLoaderRef.item)
                 return "HYPR_KEYBINDS_TOGGLE_FAILED";
+
+            root.hyprKeybindsModalLoaderRef.item.loadHyprlandBinds();
 
             if (root.hyprKeybindsModalLoaderRef.item.shouldBeVisible) {
                 root.hyprKeybindsModalLoaderRef.item.close();

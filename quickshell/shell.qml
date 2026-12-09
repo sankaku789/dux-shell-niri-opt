@@ -24,11 +24,25 @@ ShellRoot {
 
     readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
 
+    property bool blurredWallpaperReady: false
+
+    Timer {
+        id: blurredWallpaperTimer
+        interval: 4000
+        repeat: false
+        onTriggered: entrypoint.blurredWallpaperReady = true
+    }
+
     onShellReadyChanged: {
-        if (shellReady)
+        if (shellReady) {
             DMSService.sendRequest("shell.ready", {
                 "pid": Quickshell.processId
             });
+            if (!blurredWallpaperReady) {
+                blurredWallpaperTimer.interval = 50;
+                blurredWallpaperTimer.restart();
+            }
+        }
     }
 
     Binding {
@@ -53,6 +67,7 @@ ShellRoot {
         void SystemTray.items;
         // Build the polkit agent here, outside incubation: first-touching it from a Connections target during DMSShell's async load crashed QQmlConnections::connectSignalsToMethods.
         void PolkitService.agent;
+        blurredWallpaperTimer.start();
     }
 
     Loader {
@@ -64,9 +79,9 @@ ShellRoot {
             LockPlacementPreparer {}
 
             Loader {
-                active: SettingsData.blurredWallpaperLayer && CompositorService.isNiri
+                active: SettingsData.blurredWallpaperLayer && CompositorService.isNiri && (entrypoint.blurredWallpaperReady || NiriService.inOverview)
                 asynchronous: false
-                sourceComponent: BlurredWallpaperBackground {}
+                source: "Modules/BlurredWallpaperBackground.qml"
             }
         }
     }

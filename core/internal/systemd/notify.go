@@ -131,13 +131,16 @@ func (r *Readiness) wait(parent context.Context, timeout time.Duration, check fu
 		return fmt.Errorf("%w: UI did not report readiness", ErrReadinessTimeout)
 	}
 
-	delay := 20 * time.Millisecond
-	timer := time.NewTimer(delay)
-	defer timer.Stop()
+	delay := 5 * time.Millisecond
 	var lastError error
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
 	for {
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			if parent.Err() != nil {
 				return nil
 			}
@@ -145,20 +148,24 @@ func (r *Readiness) wait(parent context.Context, timeout time.Duration, check fu
 				return fmt.Errorf("%w: %v", ErrReadinessTimeout, lastError)
 			}
 			return ErrReadinessTimeout
-		case <-timer.C:
-			if ctx.Err() != nil {
-				continue
-			}
-			ready, err := check(ctx, pid)
-			if ctx.Err() != nil {
-				continue
-			}
-			if err == nil && ready {
-				return nil
-			}
-			lastError = err
+		}
+		ready, err := check(ctx, pid)
+		if ctx.Err() != nil {
+			continue
+		}
+		if err == nil && ready {
+			return nil
+		}
+		lastError = err
+		if timer == nil {
+			timer = time.NewTimer(delay)
+		} else {
 			timer.Reset(delay)
-			delay = min(delay*2, 5*time.Second)
+		}
+		delay = min(delay*2, 5*time.Second)
+		select {
+		case <-ctx.Done():
+		case <-timer.C:
 		}
 	}
 }

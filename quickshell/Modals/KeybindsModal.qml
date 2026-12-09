@@ -9,6 +9,15 @@ Item {
     readonly property bool floating: SettingsData.keybindsFloatingWindow
     readonly property bool shouldBeVisible: floating ? (windowLoader.item ? windowLoader.item.visible : false) : (overlayLoader.item ? overlayLoader.item.shouldBeVisible : false)
 
+    function loadCheatsheet(provider, path) {
+        KeybindsService.loadCheatsheet(provider, path);
+    }
+
+    function loadHyprlandBinds() {
+        KeybindsService.currentProvider = "hyprland";
+        KeybindsService.loadBinds();
+    }
+
     function open() {
         if (floating) {
             windowLoader.active = true;

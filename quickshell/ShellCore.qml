@@ -2,8 +2,6 @@ import QtQuick
 import Quickshell
 import qs.Common
 import qs.Modules.DBar
-import qs.Modules.Frame
-import qs.Modules.ScreenCorners
 import qs.Services
 
 Item {
@@ -92,13 +90,13 @@ Item {
     Loader {
         active: root.frameSurfacesLoaded && (SettingsData.frameEnabled || FrameTransitionState.effectiveFrameEnabled)
         asynchronous: false
-        sourceComponent: Frame {}
+        source: "Modules/Frame/Frame.qml"
     }
 
     Loader {
         active: SettingsData.screenCornersEnabled
         asynchronous: false
-        sourceComponent: ScreenCorners {}
+        source: "Modules/ScreenCorners/ScreenCorners.qml"
     }
 
     Loader {

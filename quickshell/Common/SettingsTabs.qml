@@ -961,9 +961,9 @@ Singleton {
             return false;
         if (entry.dmsOnly && !NetworkService.networkAvailable)
             return false;
-        if (entry.cupsOnly && !CupsService.cupsAvailable)
+        if (entry.cupsOnly && !DMSService.capabilities.includes("cups"))
             return false;
-        if (entry.shortcutsOnly && !KeybindsService.available)
+        if (entry.shortcutsOnly && !CompositorService.isNiri && !CompositorService.isHyprland && !CompositorService.isMango)
             return false;
         if (entry.globalShortcutsOnly && !GlobalShortcutsService.available)
             return false;
