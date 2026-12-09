@@ -93,3 +93,33 @@ func TestShellEnvFor(t *testing.T) {
 		t.Errorf("user override: got %q, want nothing", got)
 	}
 }
+
+func TestResolveDriverAndMesaCachesPerBootAndDisplay(t *testing.T) {
+	dir := t.TempDir()
+	writeICD(t, dir, "10_nvidia.json", "libEGL_nvidia.so.0")
+	mesaPath := writeICD(t, dir, "50_mesa.json", "libEGL_mesa.so.0")
+	cachePath := filepath.Join(t.TempDir(), "dms", "gpu-env.json")
+
+	probes := 0
+	probe := func() (string, error) {
+		probes++
+		return "amdgpu", nil
+	}
+
+	driver, mesa := resolveDriverAndMesa([]string{dir}, cachePath, "boot-1", "wayland-1", probe)
+	if driver != "amdgpu" || mesa != mesaPath || probes != 1 {
+		t.Fatalf("cold: driver=%q mesa=%q probes=%d", driver, mesa, probes)
+	}
+
+	// Second call with same boot, display, and dir mtime skips the Wayland probe.
+	driver, mesa = resolveDriverAndMesa([]string{dir}, cachePath, "boot-1", "wayland-1", probe)
+	if driver != "amdgpu" || mesa != mesaPath || probes != 1 {
+		t.Fatalf("warm: driver=%q mesa=%q probes=%d, want probes=1", driver, mesa, probes)
+	}
+
+	// Changing boot ID or display invalidates the cache.
+	driver, mesa = resolveDriverAndMesa([]string{dir}, cachePath, "boot-2", "wayland-1", probe)
+	if driver != "amdgpu" || mesa != mesaPath || probes != 2 {
+		t.Fatalf("new boot: driver=%q mesa=%q probes=%d, want probes=2", driver, mesa, probes)
+	}
+}

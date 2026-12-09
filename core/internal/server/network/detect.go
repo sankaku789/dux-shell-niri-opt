@@ -59,7 +59,7 @@ func DetectNetworkStack() (*DetectResult, error) {
 		}, nil
 	}
 
-	bus, err := dbus.ConnectSystemBus()
+	bus, err := dbus.SystemBus()
 	if err != nil {
 		if runtime.GOOS == "freebsd" {
 			hasWpa := wpaSupplicantCtrlDirPresent()
@@ -85,9 +85,14 @@ func DetectNetworkStack() (*DetectResult, error) {
 		}, nil
 	}
 
-	defer bus.Close()
-
 	hasNM, _ := nameHasOwner(bus, "org.freedesktop.NetworkManager")
+	if hasNM {
+		return &DetectResult{
+			Backend:      BackendNetworkManager,
+			HasNM:        true,
+			ChosenReason: "NetworkManager present. Using NM API.",
+		}, nil
+	}
 	hasIwd, _ := nameHasOwner(bus, "net.connman.iwd")
 	hasConn, _ := nameHasOwner(bus, "net.connman")
 	hasWpa, _ := nameHasOwner(bus, "fi.w1.wpa_supplicant1")

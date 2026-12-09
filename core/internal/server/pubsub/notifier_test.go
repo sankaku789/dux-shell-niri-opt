@@ -70,3 +70,42 @@ func TestRunDebouncedNotifier_CoalescesAndFiltersUnchanged(t *testing.T) {
 	close(stop)
 	wg.Wait()
 }
+
+func TestRunDebouncedNotifier_SkipsSnapshotWithoutSubscribers(t *testing.T) {
+	var broker Broker[int]
+	stop := make(chan struct{})
+	dirty := make(chan struct{}, 1)
+	var snapshotCalls atomic.Int32
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		RunDebouncedNotifier(DebouncedConfig[int]{
+			MinGap:   10 * time.Millisecond,
+			Stop:     stop,
+			Dirty:    dirty,
+			Snapshot: func() int { return int(snapshotCalls.Add(1)) },
+			Changed:  func(prev, cur *int) bool { return *prev != *cur },
+			Broker:   &broker,
+		})
+	}()
+
+	dirty <- struct{}{}
+	time.Sleep(40 * time.Millisecond)
+	assert.Zero(t, snapshotCalls.Load(), "should not snapshot with zero subscribers")
+
+	ch := broker.Subscribe("client-1")
+	defer broker.Unsubscribe("client-1", ch)
+
+	dirty <- struct{}{}
+	select {
+	case got := <-ch:
+		assert.Equal(t, 1, got)
+	case <-time.After(200 * time.Millisecond):
+		require.Fail(t, "timed out waiting for notification after subscribe")
+	}
+
+	close(stop)
+	wg.Wait()
+}

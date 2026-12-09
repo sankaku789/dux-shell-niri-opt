@@ -28,17 +28,114 @@ const (
 
 const decodeDeviceTypesVar = "QT_FFMPEG_DECODING_HW_DEVICE_TYPES"
 
-// ShellEnv picks GPU driver env for the shell from the device the compositor renders on.
-func ShellEnv() []string {
-	mesa, nvidia := findEGLVendorICDs(eglVendorDirs)
-	driver := ""
+type gpuEnvCache struct {
+	BootID         string           `json:"bootId"`
+	WaylandDisplay string           `json:"waylandDisplay"`
+	DirMtimes      map[string]int64 `json:"dirMtimes"`
+	MesaICD        string           `json:"mesaIcd"`
+	Driver         string           `json:"driver"`
+}
+
+func gpuEnvCachePath() string {
+	cacheDir, err := os.UserCacheDir()
+	if err != nil || cacheDir == "" {
+		return ""
+	}
+	return filepath.Join(cacheDir, "dms", "gpu-env.json")
+}
+
+func currentBootID() string {
+	data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+func snapshotVendorDirMtimes(dirs []string) map[string]int64 {
+	mtimes := make(map[string]int64, len(dirs))
+	for _, dir := range dirs {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			mtimes[dir] = info.ModTime().UnixNano()
+		}
+	}
+	return mtimes
+}
+
+func mtimesEqual(a, b map[string]int64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveDriverAndMesa(
+	dirs []string,
+	cachePath string,
+	bootID string,
+	waylandDisplay string,
+	probeDriver func() (string, error),
+) (driver, mesa string) {
+	dirMtimes := snapshotVendorDirMtimes(dirs)
+	canCache := cachePath != "" && bootID != "" && waylandDisplay != ""
+	if canCache {
+		if data, err := os.ReadFile(cachePath); err == nil {
+			var cached gpuEnvCache
+			if json.Unmarshal(data, &cached) == nil &&
+				cached.BootID == bootID &&
+				cached.WaylandDisplay == waylandDisplay &&
+				mtimesEqual(cached.DirMtimes, dirMtimes) {
+				return cached.Driver, cached.MesaICD
+			}
+		}
+	}
+
+	var nvidia string
+	mesa, nvidia = findEGLVendorICDs(dirs)
+	probeOK := true
 	if nvidia != "" {
-		probed, err := compositorRenderDriver()
+		probed, err := probeDriver()
 		if err != nil {
 			log.Debugf("gpu: keeping driver defaults: %v", err)
+			probeOK = false
 		}
 		driver = probed
 	}
+
+	if canCache && probeOK {
+		if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err == nil {
+			if data, err := json.Marshal(gpuEnvCache{
+				BootID:         bootID,
+				WaylandDisplay: waylandDisplay,
+				DirMtimes:      dirMtimes,
+				MesaICD:        mesa,
+				Driver:         driver,
+			}); err == nil {
+				_ = os.WriteFile(cachePath, data, 0o644)
+			}
+		}
+	}
+	return driver, mesa
+}
+
+// ShellEnv picks GPU driver env for the shell from the device the compositor renders on.
+func ShellEnv() []string {
+	if envSet(os.LookupEnv, decodeDeviceTypesVar) &&
+		(envSet(os.LookupEnv, "__EGL_VENDOR_LIBRARY_FILENAMES") || envSet(os.LookupEnv, "__EGL_VENDOR_LIBRARY_DIRS")) {
+		return nil
+	}
+	driver, mesa := resolveDriverAndMesa(
+		eglVendorDirs,
+		gpuEnvCachePath(),
+		currentBootID(),
+		os.Getenv("WAYLAND_DISPLAY"),
+		compositorRenderDriver,
+	)
 	return shellEnvFor(driver, mesa, os.LookupEnv)
 }
 

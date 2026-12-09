@@ -228,6 +228,7 @@ func (m *Manager) Subscribe(owner *ipc.ConnWriter, clientID, bus, sender, path, 
 		Owner:     owner,
 	}
 	m.subscriptions.Store(subID, sub)
+	m.retainBusSignal(bus)
 
 	log.Debugf("dbus: subscribed %s to %s", subID, matchRule)
 
@@ -239,6 +240,7 @@ func (m *Manager) Unsubscribe(subID string) error {
 	if !ok {
 		return fmt.Errorf("subscription not found: %s", subID)
 	}
+	m.releaseBusSignal(sub.Bus)
 
 	conn, err := m.getConn(sub.Bus)
 	if err != nil {
@@ -316,11 +318,58 @@ func (m *Manager) UnsubscribeSignals(clientID string, ch chan SignalEvent) {
 	}
 }
 
+func (m *Manager) retainBusSignal(bus string) {
+	m.signalWatchMu.Lock()
+	defer m.signalWatchMu.Unlock()
+	if m.closed {
+		return
+	}
+	switch bus {
+	case "system":
+		m.systemSubCount++
+		if !m.systemWatching && m.systemConn != nil {
+			m.systemConn.Signal(m.systemSignals)
+			m.systemWatching = true
+		}
+	case "session":
+		m.sessionSubCount++
+		if !m.sessionWatching && m.sessionConn != nil {
+			m.sessionConn.Signal(m.sessionSignals)
+			m.sessionWatching = true
+		}
+	}
+}
+
+func (m *Manager) releaseBusSignal(bus string) {
+	m.signalWatchMu.Lock()
+	defer m.signalWatchMu.Unlock()
+	if m.closed {
+		return
+	}
+	switch bus {
+	case "system":
+		if m.systemSubCount > 0 {
+			m.systemSubCount--
+		}
+		if m.systemSubCount == 0 && m.systemWatching && m.systemConn != nil {
+			m.systemConn.RemoveSignal(m.systemSignals)
+			m.systemWatching = false
+		}
+	case "session":
+		if m.sessionSubCount > 0 {
+			m.sessionSubCount--
+		}
+		if m.sessionSubCount == 0 && m.sessionWatching && m.sessionConn != nil {
+			m.sessionConn.RemoveSignal(m.sessionSignals)
+			m.sessionWatching = false
+		}
+	}
+}
+
 func (m *Manager) processSystemSignals() {
 	if m.systemConn == nil {
 		return
 	}
-	m.systemConn.Signal(m.systemSignals)
 
 	for sig := range m.systemSignals {
 		m.dispatchSignal("system", sig)
@@ -331,7 +380,6 @@ func (m *Manager) processSessionSignals() {
 	if m.sessionConn == nil {
 		return
 	}
-	m.sessionConn.Signal(m.sessionSignals)
 
 	for sig := range m.sessionSignals {
 		m.dispatchSignal("session", sig)
@@ -393,14 +441,27 @@ func (m *Manager) Close() {
 		return true
 	})
 
+	m.signalWatchMu.Lock()
+	if m.closed {
+		m.signalWatchMu.Unlock()
+		return
+	}
+	m.closed = true
 	if m.systemConn != nil {
-		m.systemConn.RemoveSignal(m.systemSignals)
+		if m.systemWatching {
+			m.systemConn.RemoveSignal(m.systemSignals)
+			m.systemWatching = false
+		}
 		close(m.systemSignals)
 	}
 	if m.sessionConn != nil {
-		m.sessionConn.RemoveSignal(m.sessionSignals)
+		if m.sessionWatching {
+			m.sessionConn.RemoveSignal(m.sessionSignals)
+			m.sessionWatching = false
+		}
 		close(m.sessionSignals)
 	}
+	m.signalWatchMu.Unlock()
 }
 
 func generateSubscriptionID() string {

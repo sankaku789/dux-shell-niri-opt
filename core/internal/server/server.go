@@ -610,8 +610,30 @@ func getServerInfo() ServerInfo {
 	}
 }
 
+var (
+	capNotifyMu    sync.Mutex
+	capNotifyTimer *time.Timer
+)
+
 func notifyCapabilityChange() {
-	capabilitySubscribers.Publish(getServerInfo())
+	if capabilitySubscribers.Len() == 0 {
+		return
+	}
+	capNotifyMu.Lock()
+	defer capNotifyMu.Unlock()
+	if capNotifyTimer != nil {
+		capNotifyTimer.Reset(30 * time.Millisecond)
+		return
+	}
+	capNotifyTimer = time.AfterFunc(30*time.Millisecond, func() {
+		capNotifyMu.Lock()
+		capNotifyTimer = nil
+		capNotifyMu.Unlock()
+		if capabilitySubscribers.Len() == 0 {
+			return
+		}
+		capabilitySubscribers.Publish(getServerInfo())
+	})
 }
 
 func serviceSubscribed(services []string, service string, includeAll bool) bool {
@@ -1315,7 +1337,6 @@ func (s *Server) Serve(printDocs bool) error {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-
 
 	serveErrChan := make(chan error, 1)
 	go func() {

@@ -14,6 +14,13 @@ type Manager struct {
 	systemSignals  chan *dbus.Signal
 	sessionSignals chan *dbus.Signal
 
+	signalWatchMu   sync.Mutex
+	systemSubCount  int
+	sessionSubCount int
+	systemWatching  bool
+	sessionWatching bool
+	closed          bool
+
 	subscriptions     syncmap.Map[string, *signalSubscription]
 	subscribersMu     sync.Mutex
 	signalSubscribers syncmap.Map[string, chan SignalEvent]

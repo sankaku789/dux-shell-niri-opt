@@ -88,23 +88,30 @@ func preLaunch() {
 	ensureFontCache()
 }
 
-func shellSettings() []byte {
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return nil
-	}
-	return mergedSettings(filepath.Join(configDir, "dms"))
+type launchSettings struct {
+	WallpaperFillMode    string `json:"wallpaperFillMode"`
+	QmlCacheEnabled      bool   `json:"qmlCacheEnabled"`
+	RenderControlEnabled bool   `json:"renderControlEnabled"`
 }
 
-// Same order as SettingsData: settings.json, then config.d/*.json by name, later files win.
-func mergedSettings(dir string) []byte {
+func settingsFiles(dir string) []string {
 	extra, _ := filepath.Glob(filepath.Join(dir, "config.d", "*.json"))
-	merged := map[string]json.RawMessage{}
-	for _, path := range append([]string{filepath.Join(dir, "settings.json")}, extra...) {
+	files := make([]string, 0, 1+len(extra))
+	files = append(files, filepath.Join(dir, "settings.json"))
+	for _, path := range extra {
 		// FolderListModel skips hidden files, so .backup.json is not a settings file.
 		if strings.HasPrefix(filepath.Base(path), ".") {
 			continue
 		}
+		files = append(files, path)
+	}
+	return files
+}
+
+// Same order as SettingsData: settings.json, then config.d/*.json by name, later files win.
+func mergedSettings(dir string) []byte {
+	merged := map[string]json.RawMessage{}
+	for _, path := range settingsFiles(dir) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -124,31 +131,40 @@ func mergedSettings(dir string) []byte {
 	return data
 }
 
-// The elapsed-timer driver keeps the scrolling wallpaper spring in step above 60 Hz,
-// but it makes every other animation jump after a dropped frame (#3837).
-func wantsSimpleAnimationDriver(settings []byte) bool {
-	var parsed struct {
-		WallpaperFillMode string `json:"wallpaperFillMode"`
+func shellSettings() []byte {
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return nil
 	}
-	if json.Unmarshal(settings, &parsed) != nil {
-		return false
+	return mergedSettings(filepath.Join(configDir, "dms"))
+}
+
+func loadLaunchSettings() launchSettings {
+	cfg := launchSettings{
+		QmlCacheEnabled:      true,
+		RenderControlEnabled: true,
 	}
-	return parsed.WallpaperFillMode == "Scrolling"
+	configDir, err := os.UserConfigDir()
+	if err != nil {
+		return cfg
+	}
+	for _, path := range settingsFiles(filepath.Join(configDir, "dms")) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		_ = json.Unmarshal(data, &cfg)
+	}
+	return cfg
 }
 
 // shell.qml turns these on with pragmas, which only the runtime's environment can override.
-func runtimeSwitchEnv(settings []byte) []string {
-	parsed := struct {
-		QmlCacheEnabled      bool `json:"qmlCacheEnabled"`
-		RenderControlEnabled bool `json:"renderControlEnabled"`
-	}{QmlCacheEnabled: true, RenderControlEnabled: true}
-	_ = json.Unmarshal(settings, &parsed)
-
+func runtimeSwitchEnv(cfg launchSettings) []string {
 	var env []string
-	if !parsed.QmlCacheEnabled {
+	if !cfg.QmlCacheEnabled {
 		env = append(env, "QS_DISABLE_DISK_CACHE=1")
 	}
-	if !parsed.RenderControlEnabled {
+	if !cfg.RenderControlEnabled {
 		env = append(env, "QS_DISABLE_RENDER_CONTROL=1")
 	}
 	return env
@@ -163,11 +179,11 @@ func dmsExtraEnv(string) []string {
 	if selfPath, err := os.Executable(); err == nil {
 		env = append(env, "DMS_EXECUTABLE="+selfPath)
 	}
-	settings := shellSettings()
-	if os.Getenv("QSG_USE_SIMPLE_ANIMATION_DRIVER") == "" && wantsSimpleAnimationDriver(settings) {
+	cfg := loadLaunchSettings()
+	if os.Getenv("QSG_USE_SIMPLE_ANIMATION_DRIVER") == "" && cfg.WallpaperFillMode == "Scrolling" {
 		env = append(env, "QSG_USE_SIMPLE_ANIMATION_DRIVER=1")
 	}
-	env = append(env, runtimeSwitchEnv(settings)...)
+	env = append(env, runtimeSwitchEnv(cfg)...)
 	if _, set := os.LookupEnv("MALLOC_CONF"); !set {
 		env = append(env, "MALLOC_CONF=thp:never,narenas:4,dirty_decay_ms:3000")
 	}

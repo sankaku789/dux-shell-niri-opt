@@ -1302,3 +1302,54 @@ func TestHandleCopyFile_FilePaths(t *testing.T) {
 	require.Len(t, history, 1)
 	assert.Equal(t, "[[ 2 files ]]", history[0].Preview)
 }
+
+func TestPrimarySelectionEventReleasesOffer(t *testing.T) {
+	m := newTestManagerWithDB(t)
+	m.offerMimeTypes = map[any][]string{}
+	require.True(t, m.bindDataDevice())
+	device := m.dataDevice.(*ext_data_control.ExtDataControlDeviceV1)
+
+	const dataOffer, primarySelection = 0, 3
+	const offerID = 0xff000002
+	device.Dispatch(dataOffer, -1, wlID(offerID))
+	require.Len(t, m.offerMimeTypes, 1)
+
+	device.Dispatch(primarySelection, -1, wlID(offerID))
+
+	assert.Empty(t, m.offerMimeTypes)
+	assert.True(t, device.Context().GetProxy(offerID).(*ext_data_control.ExtDataControlOfferV1).IsZombie())
+}
+
+func TestMigrateHashes_SetsMarkerAndSkipsRescan(t *testing.T) {
+	m := newTestManagerWithDB(t)
+
+	// Insert a legacy entry without hash and run migration once.
+	legacy := Entry{ID: 1, Data: []byte("hello"), MimeType: "text/plain", Hash: 0}
+	encoded, err := encodeEntry(legacy)
+	require.NoError(t, err)
+	require.NoError(t, m.dbUpdate(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bucketName)
+		return b.Put(itob(1), encoded)
+	}))
+
+	require.NoError(t, m.migrateHashes())
+
+	entry, err := m.GetEntry(1)
+	require.NoError(t, err)
+	assert.NotZero(t, entry.Hash)
+
+	// Insert a synthetic zero-hash entry after migration; marker must skip rescanning.
+	synthetic := Entry{ID: 2, Data: []byte("world"), MimeType: "text/plain", Hash: 0}
+	encoded2, err := encodeEntry(synthetic)
+	require.NoError(t, err)
+	require.NoError(t, m.dbUpdate(func(tx *bolt.Tx) error {
+		b := tx.Bucket(bucketName)
+		return b.Put(itob(2), encoded2)
+	}))
+
+	require.NoError(t, m.migrateHashes())
+
+	entry2, err := m.GetEntry(2)
+	require.NoError(t, err)
+	assert.Zero(t, entry2.Hash, "migrateHashes should short-circuit once hashes_migrated marker is set")
+}

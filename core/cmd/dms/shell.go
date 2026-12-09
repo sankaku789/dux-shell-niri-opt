@@ -372,13 +372,6 @@ func writeFontCacheStamp(stampPath string, fonts []string, dirs map[string]fontC
 }
 
 func ensureFontCache() {
-	if _, err := exec.LookPath("fc-list"); err != nil {
-		return
-	}
-	if _, err := exec.LookPath("fc-cache"); err != nil {
-		return
-	}
-
 	var fontsToCheck []string
 
 	if configDir, err := os.UserConfigDir(); err == nil {
@@ -400,15 +393,37 @@ func ensureFontCache() {
 		}
 	}
 
-	ensureFontCacheFor(
-		fontsToCheck,
-		fontCacheStampPath(),
-		defaultFontCacheDirs(),
-		func() ([]byte, error) {
-			return exec.Command("fc-list", "--format", fcListQtFormat).Output()
-		},
-		rebuildFontCache,
-	)
+	if len(fontsToCheck) == 0 {
+		return
+	}
+	if _, err := exec.LookPath("fc-list"); err != nil {
+		return
+	}
+	if _, err := exec.LookPath("fc-cache"); err != nil {
+		return
+	}
+
+	cacheDirs := defaultFontCacheDirs()
+	stampPath := fontCacheStampPath()
+	_, hasEntries := snapshotFontCacheDirs(cacheDirs)
+	run := func() {
+		ensureFontCacheFor(
+			fontsToCheck,
+			stampPath,
+			cacheDirs,
+			func() ([]byte, error) {
+				return exec.Command("fc-list", "--format", fcListQtFormat).Output()
+			},
+			rebuildFontCache,
+		)
+	}
+	// Only block UI launch when fontconfig cache dirs are completely empty;
+	// otherwise verify/rebuild in the background so dms qs starts immediately.
+	if hasEntries {
+		go run()
+		return
+	}
+	run()
 }
 
 func ensureFontCacheFor(

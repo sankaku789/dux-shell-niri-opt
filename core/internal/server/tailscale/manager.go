@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"maps"
 	"net/netip"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	tsapi "github.com/duxlabs-dev/dux-go/tailscale"
@@ -106,7 +108,11 @@ func (m *Manager) watchLoop(ctx context.Context) {
 				m.updateState(&TailscaleState{BackendState: "Unreachable", Prefs: TailscalePrefs{AdvertiseRoutes: []string{}}})
 				unreachableSent = true
 			}
-			if !sleepBackoff(ctx, &backoff) {
+			maxBackoff := 30 * time.Second
+			if os.IsNotExist(err) || errors.Is(err, syscall.ENOENT) {
+				maxBackoff = 5 * time.Minute
+			}
+			if !sleepBackoff(ctx, &backoff, maxBackoff) {
 				return
 			}
 			continue
@@ -147,19 +153,19 @@ func (m *Manager) watchLoop(ctx context.Context) {
 
 		watcher.Close()
 
-		if !sleepBackoff(ctx, &backoff) {
+		if !sleepBackoff(ctx, &backoff, 30*time.Second) {
 			return
 		}
 	}
 }
 
-func sleepBackoff(ctx context.Context, backoff *time.Duration) bool {
+func sleepBackoff(ctx context.Context, backoff *time.Duration, maxBackoff time.Duration) bool {
 	select {
 	case <-ctx.Done():
 		return false
 	case <-time.After(*backoff):
 	}
-	*backoff = min(*backoff*2, 30*time.Second)
+	*backoff = min(*backoff*2, maxBackoff)
 	return true
 }
 

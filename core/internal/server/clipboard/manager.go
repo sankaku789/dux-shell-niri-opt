@@ -108,8 +108,12 @@ func NewManager(wlCtx wlcontext.WaylandContext, config Config) (*Manager, error)
 			}
 		}
 	}
-	m.pruneStore(strayMaxAge)
-	cleanupExpiredDragFiles(dragTempDir())
+	m.notifierWg.Add(1)
+	go func() {
+		defer m.notifierWg.Done()
+		m.pruneStore(strayMaxAge)
+		cleanupExpiredDragFiles(dragTempDir())
+	}()
 
 	m.alive = true
 	m.updateState()
@@ -367,6 +371,12 @@ func (m *Manager) bindDataDevice() bool {
 			m.offerMimeTypes[e.Id] = append(m.offerMimeTypes[e.Id], me.MimeType)
 			m.offerMutex.Unlock()
 		})
+	})
+
+	dataDevice.SetPrimarySelectionHandler(func(e ext_data_control.ExtDataControlDeviceV1PrimarySelectionEvent) {
+		if e.Id != nil {
+			m.releaseOffer(e.Id)
+		}
 	})
 
 	dataDevice.SetSelectionHandler(func(e ext_data_control.ExtDataControlDeviceV1SelectionEvent) {
@@ -1591,13 +1601,23 @@ func (m *Manager) clearOldEntries(days int) error {
 	})
 }
 
+var (
+	metaBucketName    = []byte("meta")
+	hashesMigratedKey = []byte("hashes_migrated")
+)
+
 func (m *Manager) migrateHashes() error {
 	if m.db == nil {
 		return nil
 	}
 
+	var alreadyMigrated bool
 	var needsMigration bool
 	if err := m.dbView(func(tx *bolt.Tx) error {
+		if mb := tx.Bucket(metaBucketName); mb != nil && len(mb.Get(hashesMigratedKey)) > 0 {
+			alreadyMigrated = true
+			return nil
+		}
 		b := tx.Bucket([]byte("clipboard"))
 		if b == nil {
 			return nil
@@ -1614,8 +1634,18 @@ func (m *Manager) migrateHashes() error {
 		return err
 	}
 
-	if !needsMigration {
+	if alreadyMigrated {
 		return nil
+	}
+
+	if !needsMigration {
+		return m.dbUpdate(func(tx *bolt.Tx) error {
+			mb, err := tx.CreateBucketIfNotExists(metaBucketName)
+			if err != nil {
+				return err
+			}
+			return mb.Put(hashesMigratedKey, []byte{1})
+		})
 	}
 
 	log.Info("Migrating clipboard entries to add hashes...")
@@ -1657,6 +1687,14 @@ func (m *Manager) migrateHashes() error {
 			if err := b.Put(u.key, encoded); err != nil {
 				return err
 			}
+		}
+
+		mb, err := tx.CreateBucketIfNotExists(metaBucketName)
+		if err != nil {
+			return err
+		}
+		if err := mb.Put(hashesMigratedKey, []byte{1}); err != nil {
+			return err
 		}
 
 		log.Infof("Migrated %d clipboard entries", len(updates))

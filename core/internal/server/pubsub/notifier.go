@@ -35,6 +35,12 @@ func RunDebouncedNotifier[T any](cfg DebouncedConfig[T]) {
 				continue
 			}
 
+			if cfg.Broker.Len() == 0 {
+				last = nil
+				pending = false
+				continue
+			}
+
 			current := cfg.Snapshot()
 			if last != nil && cfg.Changed != nil && !cfg.Changed(last, &current) {
 				pending = false
