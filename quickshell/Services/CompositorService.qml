@@ -518,8 +518,14 @@ Singleton {
     }
 
     Component.onCompleted: {
-        fetchRandrData();
         detectCompositor();
+        // Niri provides live scales via NiriService.displayScales and WlrOutputService, so skip spawning dms randr.
+        if (isNiri) {
+            randrReady = true;
+            randrDataReady();
+        } else {
+            fetchRandrData();
+        }
         scheduleSort();
     }
 

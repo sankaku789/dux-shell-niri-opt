@@ -167,9 +167,11 @@ Item {
         }
     }
 
+    readonly property bool _clockActive: root.live && !IdleService.monitorsOff
+
     SystemClock {
         id: systemClock
-        enabled: root.live
+        enabled: root._clockActive
         precision: SettingsData.showSeconds ? SystemClock.Seconds : SystemClock.Minutes
     }
 
@@ -177,7 +179,7 @@ Item {
         target: SessionService
         function onSessionResumed() {
             systemClock.enabled = false;
-            systemClock.enabled = Qt.binding(() => root.live);
+            systemClock.enabled = Qt.binding(() => root._clockActive);
         }
     }
 }

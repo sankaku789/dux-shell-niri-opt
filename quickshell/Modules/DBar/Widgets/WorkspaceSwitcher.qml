@@ -1277,7 +1277,7 @@ BasePill {
                                             source: modelData.icon
                                             opacity: appOpacity
                                             visible: modelData.isQuickshell
-                                            layer.enabled: true
+                                            layer.enabled: visible
                                             layer.effect: MultiEffect {
                                                 saturation: 0
                                                 colorization: 1
@@ -1455,7 +1455,7 @@ BasePill {
                                             source: modelData.icon
                                             opacity: appOpacity
                                             visible: modelData.isQuickshell
-                                            layer.enabled: true
+                                            layer.enabled: visible
                                             layer.effect: MultiEffect {
                                                 saturation: 0
                                                 colorization: 1

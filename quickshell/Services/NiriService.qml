@@ -68,6 +68,7 @@ Singleton {
     property bool layoutBarXrayEnabled: true
     property bool _layoutXrayLoaded: false
     property bool _layoutXrayLoading: false
+    property bool _fetchingOutputs: false
 
     readonly property string screenshotsDir: Paths.strip(StandardPaths.writableLocation(StandardPaths.PicturesLocation)) + "/Screenshots"
     property string pendingScreenshotPath: ""
@@ -117,7 +118,9 @@ Singleton {
 
     Component.onCompleted: {
         configFeatures = reportedFeatures();
-        fetchOutputs();
+        // When eventStreamSocket is enabled it fetches outputs on linkUp; avoid spawning niri msg twice.
+        if (!eventStreamSocket.connected)
+            fetchOutputs();
         generateNiriInputConfig();
     }
 
@@ -345,9 +348,11 @@ Singleton {
     }
 
     function fetchOutputs() {
-        if (!CompositorService.isNiri)
+        if (!CompositorService.isNiri || _fetchingOutputs)
             return;
+        _fetchingOutputs = true;
         Proc.runCommand("niri-fetch-outputs", ["niri", "msg", "-j", "outputs"], (output, exitCode) => {
+            _fetchingOutputs = false;
             if (exitCode !== 0) {
                 log.warn("Failed to fetch outputs, exit code:", exitCode);
                 return;
@@ -1230,22 +1235,38 @@ Singleton {
         generateNiriLayoutConfig();
     }
 
+    FileView {
+        id: layoutXrayFileView
+        path: ""
+        blockLoading: false
+        onLoaded: {
+            root._finishLayoutXrayLoad(text());
+        }
+        onLoadFailed: {
+            root._finishLayoutXrayLoad("");
+        }
+    }
+
+    function _finishLayoutXrayLoad(content) {
+        _layoutXrayLoading = false;
+        if (!_layoutXrayLoaded) {
+            layoutXrayEnabled = !content.includes("xray false");
+            layoutBarXrayEnabled = !content.includes("// bar-xray off");
+            _layoutXrayLoaded = true;
+        }
+        if (configGenerationPending)
+            configGenerationAction.schedule();
+    }
+
     function loadLayoutXrayState() {
         if (_layoutXrayLoading)
             return;
         _layoutXrayLoading = true;
-        const configDir = Paths.strip(StandardPaths.writableLocation(StandardPaths.ConfigLocation));
-        Proc.runCommand("niri-read-layout-xray", ["cat", configDir + "/niri/dms/layout.kdl"], (output, exitCode) => {
-            _layoutXrayLoading = false;
-            if (!_layoutXrayLoaded) {
-                const content = exitCode === 0 ? output : "";
-                layoutXrayEnabled = !content.includes("xray false");
-                layoutBarXrayEnabled = !content.includes("// bar-xray off");
-                _layoutXrayLoaded = true;
-            }
-            if (configGenerationPending)
-                configGenerationAction.schedule();
-        });
+        const targetPath = Paths.strip(StandardPaths.writableLocation(StandardPaths.ConfigLocation)) + "/niri/dms/layout.kdl";
+        if (layoutXrayFileView.path === targetPath)
+            layoutXrayFileView.reload();
+        else
+            layoutXrayFileView.path = targetPath;
     }
 
     function generateNiriLayoutConfig(frameTransition) {

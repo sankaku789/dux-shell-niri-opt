@@ -841,7 +841,7 @@ Variants {
                 asynchronous: true
                 retainWhileLoading: true
                 smooth: true
-                cache: true
+                cache: false
 
                 sourceSize: Qt.size(root.textureWidth, root.textureHeight)
                 fillMode: Theme.getFillMode(SessionData.getMonitorWallpaperFillMode(modelData.name))
@@ -875,7 +875,7 @@ Variants {
                 asynchronous: true
                 retainWhileLoading: true
                 smooth: true
-                cache: true
+                cache: false
 
                 sourceSize: Qt.size(root.textureWidth, root.textureHeight)
                 fillMode: Theme.getFillMode(SessionData.getMonitorWallpaperFillMode(modelData.name))
@@ -946,7 +946,7 @@ Variants {
                 source: root.effectiveScrolling ? root.currentSource : ""
                 asynchronous: true
                 smooth: true
-                cache: true
+                cache: false
                 sourceSize: Qt.size(imageMetrics.canvasWidth, imageMetrics.canvasHeight)
                 fillMode: Image.Stretch
             }

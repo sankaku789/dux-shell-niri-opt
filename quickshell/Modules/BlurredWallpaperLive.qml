@@ -122,7 +122,7 @@ Item {
         asynchronous: true
         retainWhileLoading: true
         smooth: true
-        cache: true
+        cache: false
         sourceSize: root.blurTextureSize
         fillMode: Theme.getFillMode(SessionData.getMonitorWallpaperFillMode(root.screenName))
 
@@ -144,7 +144,7 @@ Item {
         asynchronous: true
         retainWhileLoading: true
         smooth: true
-        cache: true
+        cache: false
         sourceSize: root.blurTextureSize
         fillMode: Theme.getFillMode(SessionData.getMonitorWallpaperFillMode(root.screenName))
 

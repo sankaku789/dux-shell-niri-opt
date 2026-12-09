@@ -69,8 +69,9 @@ Variants {
             readonly property bool showsBackdrop: !source || isColorSource || loadFailed
 
             readonly property int maxTextureSize: 8192
-            readonly property int textureWidth: Math.min(modelData.width, maxTextureSize)
-            readonly property int textureHeight: Math.min(modelData.height, maxTextureSize)
+            // Half-resolution FBO is visually indistinguishable after heavy blur and cuts VRAM 75%.
+            readonly property int textureWidth: Math.max(1, Math.min(Math.round(modelData.width * 0.5), maxTextureSize))
+            readonly property int textureHeight: Math.max(1, Math.min(Math.round(modelData.height * 0.5), maxTextureSize))
 
             Component.onCompleted: {
                 if (!displaySource) {
@@ -270,7 +271,7 @@ Variants {
                     id: liveLoader
                     anchors.fill: parent
                     active: root.liveActive
-                    asynchronous: false
+                    asynchronous: true
 
                     // Cached images reach Ready synchronously during creation, before Connections retargets
                     onLoaded: {

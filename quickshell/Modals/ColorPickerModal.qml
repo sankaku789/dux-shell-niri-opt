@@ -18,7 +18,7 @@ DModal {
     objectName: "colorPickerModal"
     modalWidth: Theme.dialogMaxWidth
     modalHeight: Math.min(screenHeight - Theme.spacingXL * 2, contentLoader?.item?.implicitHeight ?? 0)
-    keepContentLoaded: true
+    keepContentLoaded: contentLoader?.item?.pickingFromScreen ?? false
     allowStacking: true
 
     function show(overlayLayer = false) {

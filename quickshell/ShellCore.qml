@@ -90,20 +90,20 @@ Item {
     }
 
     Loader {
-        active: root.frameSurfacesLoaded
+        active: root.frameSurfacesLoaded && (SettingsData.frameEnabled || FrameTransitionState.effectiveFrameEnabled)
         asynchronous: false
         sourceComponent: Frame {}
     }
 
     Loader {
         active: SettingsData.screenCornersEnabled
-        asynchronous: false
+        asynchronous: true
         sourceComponent: ScreenCorners {}
     }
 
     Loader {
         active: FrameTransitionState.effectiveFrameEnabled && SettingsData.frameLauncherEdgeHover
-        asynchronous: false
+        asynchronous: true
         source: "Modules/Frame/FrameLauncherHoverZone.qml"
     }
 

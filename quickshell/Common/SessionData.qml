@@ -423,8 +423,15 @@ Singleton {
         }
     }
 
+    Timer {
+        id: sessionWritableCheckTimer
+        interval: Timing.settleSlow
+        repeat: false
+        onTriggered: sessionWritableCheckProcess.running = true
+    }
+
     function _checkSessionWritable() {
-        sessionWritableCheckProcess.running = true;
+        sessionWritableCheckTimer.restart();
     }
 
     function _onWritableCheckComplete(writable) {

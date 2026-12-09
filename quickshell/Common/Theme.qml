@@ -127,10 +127,14 @@ Singleton {
     }
 
     Component.onCompleted: {
-        Proc.runCommand("matugenCheck", ["sh", "-c", "command -v matugen"], (output, code) => {
-            matugenAvailable = (code === 0) && !envDisableMatugen;
-            generateSystemThemesFromCurrentTheme();
-        }, 0);
+        if (!envDisableMatugen) {
+            Qt.callLater(() => {
+                Proc.runCommand("matugenCheck", ["sh", "-c", "command -v matugen"], (output, code) => {
+                    matugenAvailable = (code === 0) && !envDisableMatugen;
+                    generateSystemThemesFromCurrentTheme();
+                }, 0);
+            });
+        }
         if (typeof SessionData !== "undefined") {
             SessionData.isLightModeChanged.connect(root.onLightModeChanged);
         }

@@ -41,6 +41,12 @@ Singleton {
 
     property url _selectedPath: ""
     property url _commonSelectedPath: ""
+    property var _probeQueue: []
+    property int _probeIndex: 0
+    property var _commonProbeQueue: []
+    property int _commonProbeIndex: 0
+
+    Component.onCompleted: _pickTranslation()
 
     FolderListModel {
         id: dir
@@ -51,31 +57,22 @@ Singleton {
 
         onStatusChanged: if (status === FolderListModel.Ready) {
             root._loadPresentLocales();
-            root._pickTranslation();
-        }
-    }
-
-    FolderListModel {
-        id: commonDir
-        folder: root.commonTranslationsFolder
-        nameFilters: ["*.json"]
-        showDirs: false
-        showDotAndDotDot: false
-
-        onStatusChanged: if (status === FolderListModel.Ready) {
-            root._pickCommonTranslation();
         }
     }
 
     FileView {
         id: translationLoader
         path: root._selectedPath
+        printErrors: false
 
         onLoaded: {
             try {
                 root.translations = JSON.parse(text());
                 root.translationsLoaded = true;
+                root._probeQueue = [];
                 log.info(`I18n: Loaded translations for '${root._resolvedLocale}' (${Object.keys(root.translations).length} contexts)`);
+                root._pickCommonTranslation();
+                root.localeApplied();
             } catch (e) {
                 log.warn(`I18n: Error parsing '${root._resolvedLocale}':`, e, "- falling back to English");
                 root._fallbackToEnglish();
@@ -83,6 +80,16 @@ Singleton {
         }
 
         onLoadFailed: error => {
+            if (root._probeIndex + 1 < root._probeQueue.length) {
+                root._probeIndex++;
+                root._tryCurrentProbe();
+                return;
+            }
+            if (root._probeQueue.length > 0) {
+                root._probeQueue = [];
+                root._fallbackToEnglish();
+                return;
+            }
             log.warn(`I18n: Failed to load '${root._resolvedLocale}' (${error}), ` + "falling back to English");
             root._fallbackToEnglish();
         }
@@ -97,10 +104,23 @@ Singleton {
             try {
                 root.commonTranslations = JSON.parse(text());
                 root.commonTranslationsLoaded = true;
+                root._commonProbeQueue = [];
                 log.info(`I18n: Loaded DCommon translations (${Object.keys(root.commonTranslations).length} contexts)`);
             } catch (e) {
                 log.warn("I18n: Error parsing DCommon translations:", e);
             }
+        }
+
+        onLoadFailed: {
+            if (root._commonProbeIndex + 1 < root._commonProbeQueue.length) {
+                root._commonProbeIndex++;
+                root._tryCurrentCommonProbe();
+                return;
+            }
+            root._commonProbeQueue = [];
+            root._commonSelectedPath = "";
+            root.commonTranslations = ({});
+            root.commonTranslationsLoaded = false;
         }
     }
 
@@ -123,26 +143,52 @@ Singleton {
         }
     }
 
-    function _pickTranslation() {
-        for (let i = 0; i < _candidates.length; i++) {
-            const cand = _candidates[i];
-            if (presentLocales[cand] === undefined)
+    function _dedupeCandidates(list) {
+        const seen = {};
+        const out = [];
+        for (let i = 0; i < list.length; i++) {
+            const c = list[i];
+            if (!c || c === "en" || seen[c])
                 continue;
-            _resolvedLocale = cand;
-            useLocale(cand, cand.startsWith("en") ? "" : translationsFolder + "/" + cand + ".json");
+            seen[c] = true;
+            out.push(c);
+        }
+        return out;
+    }
+
+    function _tryCurrentProbe() {
+        const cand = _probeQueue[_probeIndex];
+        if (!cand) {
+            _fallbackToEnglish();
             return;
         }
+        _resolvedLocale = cand;
+        if (cand.startsWith("en")) {
+            _probeQueue = [];
+            useLocale(cand, "");
+            return;
+        }
+        _selectTranslationFile(translationsFolder + "/" + cand + ".json");
+    }
 
-        _resolvedLocale = "en";
-        _fallbackToEnglish();
+    function _pickTranslation() {
+        const queue = _dedupeCandidates(_candidates);
+        if (queue.length === 0) {
+            _resolvedLocale = "en";
+            _fallbackToEnglish();
+            return;
+        }
+        _probeQueue = queue;
+        _probeIndex = 0;
+        _tryCurrentProbe();
     }
 
     function useLocale(localeTag, fileUrl) {
+        _probeQueue = [];
         _resolvedLocale = localeTag || "en";
         _selectTranslationFile(fileUrl);
         log.info(`I18n: Using locale '${localeTag}' from ${fileUrl}`);
-        if (commonDir.status === FolderListModel.Ready)
-            _pickCommonTranslation();
+        _pickCommonTranslation();
         localeApplied();
     }
 
@@ -156,13 +202,12 @@ Singleton {
     }
 
     function _fallbackToEnglish() {
+        _probeQueue = [];
         _resolvedLocale = "en";
         _selectedPath = "";
         translationsLoaded = false;
         translations = ({});
-        log.warn("Falling back to built-in English strings");
-        if (commonDir.status === FolderListModel.Ready)
-            _pickCommonTranslation();
+        _pickCommonTranslation();
         localeApplied();
     }
 
@@ -186,24 +231,30 @@ Singleton {
         pluginTranslations = next;
     }
 
-    function _pickCommonTranslation() {
-        const present = {};
-        for (let i = 0; i < commonDir.count; i++) {
-            const name = commonDir.get(i, "fileName");
-            if (name && name.endsWith(".json"))
-                present[name.slice(0, -5)] = true;
-        }
-        const tag = _resolvedLocale || "en";
-        const candidates = [tag, tag.replace("_", "-"), tag.split(/[_-]/)[0]].filter(c => c && c !== "en");
-        for (let i = 0; i < candidates.length; i++) {
-            if (!present[candidates[i]])
-                continue;
-            _commonSelectedPath = commonTranslationsFolder + "/" + candidates[i] + ".json";
+    function _tryCurrentCommonProbe() {
+        const cand = _commonProbeQueue[_commonProbeIndex];
+        if (!cand) {
+            _commonSelectedPath = "";
+            commonTranslations = ({});
+            commonTranslationsLoaded = false;
             return;
         }
-        _commonSelectedPath = "";
-        commonTranslations = ({});
-        commonTranslationsLoaded = false;
+        _commonSelectedPath = commonTranslationsFolder + "/" + cand + ".json";
+    }
+
+    function _pickCommonTranslation() {
+        const tag = _resolvedLocale || "en";
+        const candidates = _dedupeCandidates([tag, tag.replace("_", "-"), tag.split(/[_-]/)[0]]);
+        if (candidates.length === 0) {
+            _commonProbeQueue = [];
+            _commonSelectedPath = "";
+            commonTranslations = ({});
+            commonTranslationsLoaded = false;
+            return;
+        }
+        _commonProbeQueue = candidates;
+        _commonProbeIndex = 0;
+        _tryCurrentCommonProbe();
     }
 
     readonly property var _termIndexes: ({})

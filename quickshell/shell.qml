@@ -77,8 +77,10 @@ ShellRoot {
         source: "ShellCore.qml"
     }
 
+    // Let ShellCore (bar) and wallpaper finish GUI-thread incubation first before DMSShell's popouts/modals compete for slices.
     Loader {
         id: dmsShellLoader
+        active: shellCoreLoader.status === Loader.Ready
         asynchronous: true
         source: "DMSShell.qml"
     }
