@@ -656,10 +656,8 @@ Variants {
                 const formattedSource = source.startsWith("file://") ? source : encodeFileUrl(source);
 
                 if (!isInitialized || !root.currentSource) {
-                    if (!CompositorService.randrReady) {
-                        _deferredSource = formattedSource;
-                        return;
-                    }
+                    // Decode immediately using current screen scale; onRandrDataReady/onDisplayScalesChanged
+                    // will call _recheckScreenScale() and regenerate if fractional scale differs.
                     setWallpaperImmediate(formattedSource);
                     return;
                 }

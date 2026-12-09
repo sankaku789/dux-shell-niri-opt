@@ -12,6 +12,33 @@ Item {
     property bool barSurfacesLoaded: true
     property int pendingFrameTransitionRevision: 0
     property bool frameSurfacesLoaded: true
+    property bool dockEnabled: true
+    property bool _dockLayoutTrackingReady: false
+
+    Component.onCompleted: {
+        Qt.callLater(() => {
+            root._dockLayoutTrackingReady = true;
+        });
+    }
+
+    on_BarLayoutStateJsonChanged: {
+        if (root._dockLayoutTrackingReady)
+            dockRecreateDebounce.restart();
+    }
+
+    onSurfaceRecoveryPass: dockRecreateDebounce.restart()
+
+    Timer {
+        id: dockRecreateDebounce
+        interval: Timing.settleLong
+        repeat: false
+        onTriggered: {
+            root.dockEnabled = false;
+            Qt.callLater(() => {
+                root.dockEnabled = true;
+            });
+        }
+    }
 
     property alias dankBarRepeater: dankBarRepeater
     property alias hyprlandOverviewLoader: hyprlandOverviewLoader
@@ -149,6 +176,19 @@ Item {
                 barConfig: barLoader.barConfig
                 hyprlandOverviewLoader: dankBarRepeater.hyprlandOverviewLoaderRef
             }
+        }
+    }
+
+    Loader {
+        id: dockLoader
+        active: root.dockEnabled && SettingsData.dockConfigs.some(c => c.enabled !== false)
+        asynchronous: false
+        source: "Modules/Dock/Dock.qml"
+        onLoaded: {
+            if (!item)
+                return;
+            item.contextMenu = Qt.binding(() => BarWidgetService.dockContextMenu);
+            item.trashContextMenu = Qt.binding(() => BarWidgetService.dockTrashContextMenu);
         }
     }
 

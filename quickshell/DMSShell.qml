@@ -90,7 +90,7 @@ Item {
             id: fadeWindowLoader
             required property var modelData
             readonly property var loadedWindow: item
-            active: SettingsData.fadeToLockEnabled
+            active: root.osdSurfacesLoaded && SettingsData.fadeToLockEnabled
             asynchronous: true
             source: "Modules/Lock/FadeToLockWindow.qml"
             onLoaded: {
@@ -133,7 +133,7 @@ Item {
             id: fadeDpmsWindowLoader
             required property var modelData
             readonly property var loadedWindow: item
-            active: SettingsData.fadeToDpmsEnabled
+            active: root.osdSurfacesLoaded && SettingsData.fadeToDpmsEnabled
             asynchronous: true
             source: "Modules/Lock/FadeToDpmsWindow.qml"
             onLoaded: {
@@ -193,31 +193,7 @@ Item {
         }
     }
 
-    Connections {
-        target: root.core
 
-        function on_BarLayoutStateJsonChanged() {
-            dockRecreateDebounce.restart();
-        }
-
-        function onSurfaceRecoveryPass() {
-            dockRecreateDebounce.restart();
-        }
-    }
-
-    property bool dockEnabled: false
-
-    Timer {
-        id: dockRecreateDebounce
-        interval: Timing.settleLong
-        repeat: false
-        onTriggered: {
-            root.dockEnabled = false;
-            Qt.callLater(() => {
-                root.dockEnabled = true;
-            });
-        }
-    }
 
     Timer {
         id: loginSoundTimer
@@ -245,27 +221,17 @@ Item {
     }
 
     Component.onCompleted: {
-        dockEnabled = true;
         loginSoundTimer.start();
+        if (_shellConnected) {
+            postReadyTimer.interval = 50;
+            osdStartupTimer.interval = 250;
+        }
         postReadyTimer.start();
         osdStartupTimer.start();
 
         // Touch portal/desktop singletons immediately; background services start on osdStartupTimer.
         PortalService.systemColorScheme;
         DesktopService.isSystemd;
-    }
-
-    Loader {
-        id: dockLoader
-        active: root.postReadyLoaded && root.dockEnabled && root.core !== null && SettingsData.dockConfigs.some(c => c.enabled !== false)
-        asynchronous: false
-        source: "Modules/Dock/Dock.qml"
-        onLoaded: {
-            if (!item)
-                return;
-            item.contextMenu = Qt.binding(() => dockContextMenuLoader.item ? dockContextMenuLoader.item : null);
-            item.trashContextMenu = Qt.binding(() => dockTrashContextMenuLoader.item ? dockTrashContextMenuLoader.item : null);
-        }
     }
 
     Loader {
@@ -403,7 +369,7 @@ Item {
         active: false
         source: "Modules/ControlCenter/ControlCenterPopout.qml"
 
-        property var modalRef: colorPickerModal
+        property var modalRef: colorPickerModalLoader.item
         property LazyLoader powerModalLoaderRef: powerMenuModalLoader
 
         Component.onCompleted: {
@@ -873,11 +839,15 @@ Item {
         }
     }
 
-    ColorPickerModal {
-        id: colorPickerModal
+    LazyLoader {
+        id: colorPickerModalLoader
+        active: root.osdSurfacesLoaded
+        source: "Modals/ColorPickerModal.qml"
 
-        Component.onCompleted: {
-            PopoutService.colorPickerModal = colorPickerModal;
+        onItemChanged: {
+            if (!item)
+                return;
+            PopoutService.colorPickerModal = item;
         }
     }
 
