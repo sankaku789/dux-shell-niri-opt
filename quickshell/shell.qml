@@ -67,9 +67,11 @@ ShellRoot {
         DC.Host.hyprlandFocusGrab = Qt.binding(() => CompositorService.useHyprlandFocusGrab);
         DC.Host.ownWindowDecorations = Qt.binding(() => SettingsData.floatingWindowTitleBars);
         void IconThemeService.ready;
-        // Start SNI registration even when no tray widget is visible, off the initial load critical path.
+        // Start SNI and notification server D-Bus registration off the initial load critical path
+        // so systemd readiness does not wait for DMSShell's postReadyTimer.
         Qt.callLater(() => {
             void SystemTray.items;
+            void NotificationService.notifications;
         });
         blurredWallpaperTimer.start();
     }

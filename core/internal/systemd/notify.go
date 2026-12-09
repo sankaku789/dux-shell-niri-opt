@@ -58,7 +58,9 @@ func (r *Readiness) Wait(ctx context.Context) {
 		timeout = max(0, time.Minute-time.Since(started))
 	}
 
-	var conn *dbus.Conn
+	// Pre-connect to the session bus while the UI is loading so readiness
+	// verification does not pay D-Bus handshake latency after shell.ready.
+	conn, _ := dbus.ConnectSessionBus(dbus.WithContext(ctx))
 	defer func() {
 		if conn != nil {
 			conn.Close()
@@ -132,6 +134,7 @@ func (r *Readiness) wait(parent context.Context, timeout time.Duration, check fu
 	}
 
 	delay := 5 * time.Millisecond
+	attempts := 0
 	var lastError error
 	var timer *time.Timer
 	defer func() {
@@ -157,12 +160,17 @@ func (r *Readiness) wait(parent context.Context, timeout time.Duration, check fu
 			return nil
 		}
 		lastError = err
+		attempts++
 		if timer == nil {
 			timer = time.NewTimer(delay)
 		} else {
 			timer.Reset(delay)
 		}
-		delay = min(delay*2, 5*time.Second)
+		// Keep polling tight during the initial startup window so READY=1 is not
+		// delayed by coarse exponential backoff sleeps.
+		if attempts >= 20 {
+			delay = min(delay*2, 5*time.Second)
+		}
 		select {
 		case <-ctx.Done():
 		case <-timer.C:
