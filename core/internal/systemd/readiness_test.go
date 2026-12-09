@@ -25,14 +25,20 @@ func TestReadinessBackoffAndSuccess(t *testing.T) {
 			if len(checks) == 2 {
 				return false, &BusNameConflictError{Name: "tray host", OwnerPID: 43}
 			}
-			return len(checks) == 11, nil
+			return len(checks) == 24, nil
 		})
 		require.NoError(t, err)
-		for i, ms := range []int{0, 5, 15, 35, 75, 155, 315, 635, 1275, 2555, 5115} {
+		// First 20 attempts cap at 10ms (0, 5, 15, 25, ..., 185, 195), then double (215, 255, 335).
+		want := []int{0, 5}
+		for i := 2; i <= 20; i++ {
+			want = append(want, want[i-1]+10)
+		}
+		want = append(want, 215, 255, 335)
+		for i, ms := range want {
 			require.Equal(t, time.Duration(ms)*time.Millisecond, checks[i])
 		}
 		time.Sleep(time.Minute)
-		require.Len(t, checks, 11)
+		require.Len(t, checks, 24)
 	})
 }
 
