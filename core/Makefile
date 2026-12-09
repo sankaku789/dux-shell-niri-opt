@@ -59,9 +59,15 @@ qtbase:
 	@test -f $(QTBASE_SRC)/CMakeLists.txt || { echo "dux-qt-base missing: run git submodule update --init"; exit 1; }
 	@for p in ../patches/dux-qt-base-*.patch; do \
 		[ -f "$$p" ] || continue; \
-		if git -C $(QTBASE_SRC) apply --check "$$(realpath "$$p")" 2>/dev/null; then \
+		if git -C $(QTBASE_SRC) apply --check --reverse "$$(realpath "$$p")" 2>/dev/null; then \
+			echo "$$p is already applied to $(QTBASE_SRC)"; \
+		elif git -C $(QTBASE_SRC) apply --check "$$(realpath "$$p")" 2>/dev/null; then \
 			echo "Applying $$p to $(QTBASE_SRC)..."; \
-			git -C $(QTBASE_SRC) apply "$$(realpath "$$p")"; \
+			git -C $(QTBASE_SRC) apply "$$(realpath "$$p")" || exit 1; \
+		else \
+			echo "error: $$p does not apply to $(QTBASE_SRC)" >&2; \
+			echo "       inspect local changes or build from a fresh checkout" >&2; \
+			exit 1; \
 		fi; \
 	done
 	@test -f $(QTBASE_BUILD)/build.ninja || cmake -S $(QTBASE_SRC) -B $(QTBASE_BUILD) -GNinja -DCMAKE_BUILD_TYPE=Release \
