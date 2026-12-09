@@ -57,7 +57,7 @@ ShellRoot {
 
     Loader {
         id: wallpaperLoader
-        asynchronous: true
+        asynchronous: false
 
         sourceComponent: Scope {
             WallpaperBackground {}
@@ -65,7 +65,7 @@ ShellRoot {
 
             Loader {
                 active: SettingsData.blurredWallpaperLayer && CompositorService.isNiri
-                asynchronous: true
+                asynchronous: false
                 sourceComponent: BlurredWallpaperBackground {}
             }
         }
@@ -73,15 +73,13 @@ ShellRoot {
 
     Loader {
         id: shellCoreLoader
-        asynchronous: true
+        asynchronous: false
         source: "ShellCore.qml"
     }
 
-    // Let ShellCore (bar) and wallpaper finish GUI-thread incubation first before DMSShell's popouts/modals compete for slices.
     Loader {
         id: dmsShellLoader
-        active: shellCoreLoader.status === Loader.Ready
-        asynchronous: true
+        asynchronous: false
         source: "DMSShell.qml"
     }
 

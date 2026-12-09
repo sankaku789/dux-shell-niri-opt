@@ -280,7 +280,7 @@ Item {
     Loader {
         id: dockLoader
         active: root.dockEnabled && root.core !== null && SettingsData.dockConfigs.some(c => c.enabled !== false)
-        asynchronous: true
+        asynchronous: false
 
         sourceComponent: Dock {
             contextMenu: dockContextMenuLoader.item ? dockContextMenuLoader.item : null

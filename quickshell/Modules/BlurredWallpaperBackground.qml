@@ -271,7 +271,7 @@ Variants {
                     id: liveLoader
                     anchors.fill: parent
                     active: root.liveActive
-                    asynchronous: true
+                    asynchronous: false
 
                     // Cached images reach Ready synchronously during creation, before Connections retargets
                     onLoaded: {

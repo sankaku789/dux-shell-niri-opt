@@ -97,13 +97,13 @@ Item {
 
     Loader {
         active: SettingsData.screenCornersEnabled
-        asynchronous: true
+        asynchronous: false
         sourceComponent: ScreenCorners {}
     }
 
     Loader {
         active: FrameTransitionState.effectiveFrameEnabled && SettingsData.frameLauncherEdgeHover
-        asynchronous: true
+        asynchronous: false
         source: "Modules/Frame/FrameLauncherHoverZone.qml"
     }
 
