@@ -1,0 +1,166 @@
+diff --git a/src/core/scan.cpp b/src/core/scan.cpp
+index 934b4ba..7da991f 100644
+--- a/src/core/scan.cpp
++++ b/src/core/scan.cpp
+@@ -36,6 +36,26 @@ void collectSourceFiles(const QString& line, QVector<QString>& sources) {
+ 	}
+ }
+ 
++void collectSourceFilesBytes(const QByteArray& data, QVector<QString>& sources) {
++	qsizetype pos = 0;
++	while ((pos = data.indexOf(".qml", pos)) != -1) {
++		const qsizetype after = pos + 4;
++		if (after < data.size()) {
++			const char q = data[after];
++			if (q == '"' || q == '\'') {
++				qsizetype lineStart = data.lastIndexOf('\n', pos);
++				if (lineStart == -1) lineStart = 0;
++				else ++lineStart;
++				const qsizetype start = data.lastIndexOf(q, pos);
++				if (start >= lineStart && start < pos) {
++					sources.push_back(QString::fromUtf8(data.constData() + start + 1, after - start - 1));
++				}
++			}
++		}
++		pos = after;
++	}
++}
++
+ QString sourceFilePath(const QDir& root, const QDir& current, const QString& source) {
+ 	if (!source.startsWith("root:")) return current.filePath(source);
+ 
+@@ -66,10 +86,10 @@ bool QmlScanner::hasFileContentChanged(const QString& path) const {
+ }
+ 
+ void QmlScanner::scanDir(const QDir& dir) {
+-	if (this->scannedDirs.contains(dir)) return;
+-	this->scannedDirs.push_back(dir);
+-
+ 	const auto& path = dir.path();
++	if (this->scannedDirSet.contains(path)) return;
++	this->scannedDirSet.insert(path);
++	this->scannedDirs.push_back(dir);
+ 
+ 	qCDebug(logQmlScanner) << "Scanning directory" << path;
+ 
+@@ -148,7 +168,8 @@ void QmlScanner::scanDir(const QDir& dir) {
+ }
+ 
+ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& internal) {
+-	if (this->scannedFiles.contains(path)) return false;
++	if (this->scannedFileSet.contains(path)) return false;
++	this->scannedFileSet.insert(path);
+ 	this->scannedFiles.push_back(path);
+ 
+ 	qCDebug(logQmlScanner) << "Scanning qml file" << path;
+@@ -159,10 +180,62 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 		return false;
+ 	}
+ 
+-	auto stream = QTextStream(&fileData);
+ 	auto imports = QVector<QString>();
+ 	auto sources = QVector<QString>();
+ 
++	const bool hasPreproc = fileData.contains("//@ if ") || fileData.contains("//@ endif");
++	if (!hasPreproc) {
++		// Fast path: scan only header lines in UTF-8 without QTextStream or overrideText copies.
++		qsizetype pos = 0;
++		const qsizetype len = fileData.size();
++		while (pos < len) {
++			qsizetype nl = fileData.indexOf('\n', pos);
++			if (nl == -1) nl = len;
++			QByteArrayView raw(fileData.constData() + pos, nl - pos);
++			pos = nl + 1;
++			QByteArrayView trimmed = raw.trimmed();
++			if (trimmed.isEmpty()) continue;
++
++			if (!singleton && trimmed == "pragma Singleton") {
++				singleton = true;
++			} else if (trimmed.startsWith("import")) {
++				auto line = QString::fromUtf8(trimmed);
++				if (auto importCursor = line.indexOf(" qs."); importCursor != -1) {
++					importCursor += 4;
++					QString impPath;
++					bool valid = true;
++					while (importCursor != line.length()) {
++						auto c = line.at(importCursor);
++						if (c == '.') c = '/';
++						else if (c == ' ') break;
++						else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
++						           || (c >= '0' && c <= '9') || c == '_'))
++						{
++							qCWarning(logQmlScanner) << "Import line contains invalid characters: " << line;
++							valid = false;
++							break;
++						}
++						impPath.append(c);
++						importCursor += 1;
++					}
++					if (valid) imports.append(this->rootPath.filePath(impPath));
++				} else if (auto startQuot = line.indexOf('"');
++				           startQuot != -1 && line.length() >= startQuot + 3)
++				{
++					auto endQuot = line.indexOf('"', startQuot + 1);
++					if (endQuot != -1) {
++						imports.push_back(line.sliced(startQuot + 1, endQuot - startQuot - 1));
++					}
++				}
++			} else if (!internal && trimmed == "//@ pragma Internal") {
++				internal = true;
++			} else if (trimmed.contains('{')) {
++				break;
++			}
++		}
++		collectSourceFilesBytes(fileData, sources);
++	} else {
++	auto stream = QTextStream(&fileData);
+ 	bool inHeader = true;
+ 	auto ifScopes = QVector<bool>();
+ 	bool sourceMasked = false;
+@@ -264,6 +337,7 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 	if (isOverridden) {
+ 		this->fileIntercepts.insert(path, overrideText);
+ 	}
++	}
+ 
+ 	if (logQmlScanner().isDebugEnabled() && !imports.isEmpty()) {
+ 		qCDebug(logQmlScanner) << "Found imports" << imports;
+@@ -293,7 +367,8 @@ bool QmlScanner::scanQmlFile(const QString& path, bool& singleton, bool& interna
+ 		}
+ 
+ 		if (import.endsWith(".js") && pathInfo.isFile()) {
+-			if (!this->scannedFiles.contains(cpath)) {
++			if (!this->scannedFileSet.contains(cpath)) {
++				this->scannedFileSet.insert(cpath);
+ 				this->scannedFiles.push_back(cpath);
+ 				QByteArray jsData;
+ 				this->readAndHashFile(cpath, jsData);
+@@ -354,6 +429,7 @@ bool QmlScanner::scanQmlJson(const QString& path) {
+ 	qCDebug(logQmlScanner) << "Synthesized qml file for" << path << qPrintable("\n" + body);
+ 
+ 	this->fileIntercepts.insert(path.first(path.length() - 5), body);
++	this->scannedFileSet.insert(path);
+ 	this->scannedFiles.push_back(path);
+ 	return true;
+ }
+diff --git a/src/core/scan.hpp b/src/core/scan.hpp
+index 7d807e1..7ca77da 100644
+--- a/src/core/scan.hpp
++++ b/src/core/scan.hpp
+@@ -6,6 +6,7 @@
+ #include <qhash.h>
+ #include <qjsengine.h>
+ #include <qloggingcategory.h>
++#include <qset.h>
+ #include <qvector.h>
+ 
+ #include "logcat.hpp"
+@@ -39,6 +40,8 @@ public:
+ 
+ private:
+ 	QDir rootPath;
++	QSet<QString> scannedDirSet;
++	QSet<QString> scannedFileSet;
+ 
+ 	bool scanQmlFile(const QString& path, bool& singleton, bool& internal);
+ 	bool scanQmlJson(const QString& path);

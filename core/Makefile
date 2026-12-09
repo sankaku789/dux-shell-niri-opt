@@ -57,6 +57,13 @@ endif
 
 qtbase:
 	@test -f $(QTBASE_SRC)/CMakeLists.txt || { echo "dux-qt-base missing: run git submodule update --init"; exit 1; }
+	@for p in ../patches/dux-qt-base-*.patch; do \
+		[ -f "$$p" ] || continue; \
+		if git -C $(QTBASE_SRC) apply --check "$$(realpath "$$p")" 2>/dev/null; then \
+			echo "Applying $$p to $(QTBASE_SRC)..."; \
+			git -C $(QTBASE_SRC) apply "$$(realpath "$$p")"; \
+		fi; \
+	done
 	@test -f $(QTBASE_BUILD)/build.ninja || cmake -S $(QTBASE_SRC) -B $(QTBASE_BUILD) -GNinja -DCMAKE_BUILD_TYPE=Release \
 		-DUSE_JEMALLOC=OFF -DCRASH_HANDLER=OFF \
 		-DDISTRIBUTOR=$(BINARY_NAME)-source -DGIT_REVISION=$$(git -C $(QTBASE_SRC) rev-parse --short=8 HEAD 2>/dev/null || echo unknown)
