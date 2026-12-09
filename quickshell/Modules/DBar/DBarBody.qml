@@ -1655,23 +1655,35 @@ Item {
                     // Band-sized and empty until the island loads; Qt's pointer-clip cache is already set by then.
                     PointerOverflowMarker {}
 
-                    Component.onCompleted: setSource("DBarIslandHost.qml", {
-                        body: barWindow,
-                        originItem: topBarMouseArea,
-                        slotLoader: islandLoader,
-                        anchorItem: topBarContainer,
-                        bandItem: barUnitInset,
-                        scrollItem: scrollArea
-                    })
+                    function ensureSource() {
+                        if (!active || status !== Loader.Null)
+                            return;
+                        setSource("DBarIslandHost.qml", {
+                            body: barWindow,
+                            originItem: topBarMouseArea,
+                            slotLoader: islandLoader,
+                            anchorItem: topBarContainer,
+                            bandItem: barUnitInset,
+                            scrollItem: scrollArea
+                        });
+                    }
+                    onActiveChanged: ensureSource()
+                    Component.onCompleted: ensureSource()
                 }
 
                 Loader {
                     anchors.fill: parent
                     active: barWindow.editingWidgets
-                    Component.onCompleted: setSource("BarEditor.qml", {
-                        body: barWindow,
-                        content: topBarContent
-                    })
+                    function ensureSource() {
+                        if (!active || status !== Loader.Null)
+                            return;
+                        setSource("BarEditor.qml", {
+                            body: barWindow,
+                            content: topBarContent
+                        });
+                    }
+                    onActiveChanged: ensureSource()
+                    Component.onCompleted: ensureSource()
                 }
             }
         }
