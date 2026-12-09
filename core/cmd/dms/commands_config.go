@@ -73,6 +73,8 @@ var mangoMonitorRulesCmd = &cobra.Command{
 }
 
 // A root command: `dms config <unknown>` exits 0 in older builds, which a newer shell would read as a finished write.
+var niriWriteConfigIfChanged bool
+
 var niriWriteConfigCmd = &cobra.Command{
 	Use:    "niri-write-config <path>",
 	Short:  "Replace a niri config file with stdin once niri validates it",
@@ -81,7 +83,15 @@ var niriWriteConfigCmd = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 		content, err := io.ReadAll(os.Stdin)
 		if err == nil {
-			err = config.WriteNiriConfig(args[0], content)
+			if niriWriteConfigIfChanged {
+				var changed bool
+				changed, err = config.WriteNiriConfigIfChanged(args[0], content)
+				if err == nil && !changed {
+					fmt.Fprintln(os.Stdout, "DMS_UNCHANGED")
+				}
+			} else {
+				err = config.WriteNiriConfig(args[0], content)
+			}
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -91,6 +101,7 @@ var niriWriteConfigCmd = &cobra.Command{
 }
 
 func init() {
+	niriWriteConfigCmd.Flags().BoolVar(&niriWriteConfigIfChanged, "if-changed", false, "Skip writing if target content is already identical")
 	configCmd.AddCommand(resolveIncludeCmd, mangoMonitorRulesCmd)
 	rootCmd.AddCommand(niriWriteConfigCmd)
 }

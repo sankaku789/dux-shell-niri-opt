@@ -107,6 +107,10 @@ Singleton {
 
     function reportConfigWrite(name, path, exitCode, output) {
         if (exitCode === 0) {
+            if (output.trim() === "DMS_UNCHANGED") {
+                log.debug("Skipped unchanged", name, "config at", path);
+                return;
+            }
             log.info("Generated", name, "config at", path);
             return;
         }
@@ -238,11 +242,12 @@ Singleton {
         }
 
         onExited: exitCode => {
+            const unchanged = exitCode === 0 && layoutWriteOutput.text.trim() === "DMS_UNCHANGED";
             root.reportConfigWrite("layout", configPath, exitCode, layoutWriteOutput.text);
-            if (exitCode !== 0) {
+            if (exitCode !== 0 || unchanged) {
                 if (root._awaitingLayoutReloadRevision === requestRevision)
                     root._awaitingLayoutReloadRevision = 0;
-                // Best-effort ack so a failed write can't wedge frame transitions
+                // Best-effort ack so a failed or unchanged write can't wedge frame transitions
                 root._layoutAppliedRevision = Math.max(root._layoutAppliedRevision, requestRevision);
             }
             if (root.configGenerationPending && root._awaitingLayoutReloadRevision <= root._layoutAppliedRevision)
@@ -1398,7 +1403,7 @@ window-rule {
             writeConfigProcess.configContent = configContent;
             writeConfigProcess.configPath = configPath;
             writeConfigProcess.requestRevision = _layoutRequestRevision;
-            writeConfigProcess.command = ["sh", "-c", replaceFileCommand(configPath, configContent)];
+            writeConfigProcess.command = ["sh", "-c", replaceFileCommand(configPath, configContent, needsFrameAck)];
             _awaitingLayoutReloadRevision = Math.max(_awaitingLayoutReloadRevision, _layoutRequestRevision);
             writeConfigProcess.running = true;
         } else {
@@ -1529,9 +1534,10 @@ window-rule {
     }
 
     // dms validates with the running niri and keeps the old file when niri rejects the new one.
-    function replaceFileCommand(path, content) {
+    function replaceFileCommand(path, content, forceReload = false) {
         const body = content.endsWith("\n") ? content : content + "\n";
-        return `"${Proc.dmsBin}" niri-write-config "${path}" 2>&1 << 'EOF'\n${body}EOF`;
+        const flag = forceReload ? "" : "--if-changed ";
+        return `"${Proc.dmsBin}" niri-write-config ${flag}"${path}" 2>&1 << 'EOF'\n${body}EOF`;
     }
 
     function applyOutputConfig(outputName, config, callback) {

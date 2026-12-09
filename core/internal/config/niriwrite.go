@@ -8,14 +8,33 @@ import (
 
 // WriteNiriConfig replaces path only once niri accepts content. The temp file sits beside the target so relative includes resolve.
 func WriteNiriConfig(path string, content []byte) error {
+	_, err := writeNiriConfig(path, content, false)
+	return err
+}
+
+// WriteNiriConfigIfChanged skips writing and renaming when target already has identical bytes,
+// avoiding unnecessary niri config reloads on startup.
+func WriteNiriConfigIfChanged(path string, content []byte) (bool, error) {
+	return writeNiriConfig(path, content, true)
+}
+
+func writeNiriConfig(path string, content []byte, skipUnchanged bool) (bool, error) {
 	target := niriWriteTarget(path)
+	unchanged := false
+	if existing, err := os.ReadFile(target); err == nil && bytes.Equal(existing, content) {
+		unchanged = true
+		if skipUnchanged {
+			return false, nil
+		}
+	}
+
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return false, err
 	}
 	tmp, err := os.CreateTemp(dir, filepath.Base(target)+".*.tmp")
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer os.Remove(tmp.Name())
 
@@ -24,18 +43,22 @@ func WriteNiriConfig(path string, content []byte) error {
 		err = cerr
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
+		return false, err
 	}
-	// Bytes already on disk need no second verdict. The rename still runs: niri reloads on it and the shell's layout sync waits for that reload.
-	if existing, err := os.ReadFile(target); err != nil || !bytes.Equal(existing, content) {
+	// Bytes already on disk need no second verdict. When skipUnchanged is false, the rename still runs:
+	// niri reloads on it and the shell's frame layout sync waits for that reload.
+	if !unchanged {
 		if out, err := NiriValidateFile(tmp.Name()); err != nil {
-			return niriValidateError(out, err)
+			return false, niriValidateError(out, err)
 		}
 	}
-	return os.Rename(tmp.Name(), target)
+	if err := os.Rename(tmp.Name(), target); err != nil {
+		return false, err
+	}
+	return !unchanged, nil
 }
 
 // dms/outputs.kdl links to the active profile, and the write has to land on the profile.
