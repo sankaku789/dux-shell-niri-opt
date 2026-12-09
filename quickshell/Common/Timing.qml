@@ -4,6 +4,7 @@ import QtQuick
 import qs.DCommon.Common as DCommon
 
 DCommon.TimingTokens {
+    readonly property int startupUiFallbackDelay: 300
     readonly property int portalColorSchemeSettleDelay: 750
     readonly property var resumeRecoverySchedule: [400, 1400, 2600]
     readonly property var brightnessHotplugRescanSchedule: [3000, 5000, 8000]

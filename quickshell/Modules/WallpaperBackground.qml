@@ -13,6 +13,8 @@ import "../Common/WallpaperTransitions.js" as WallpaperTransitions
 
 Variants {
     id: variants
+    signal firstFrameCommitted
+    property bool firstFrameReported: false
     readonly property var log: Log.scoped("WallpaperBackground")
     // An entry present in PanelWindow.onCompleted means we're recreating
     // after a wl_output rebind, not at initial startup.
@@ -271,6 +273,10 @@ Variants {
             Connections {
                 target: root.backingWindow
                 function onFrameSwapped() {
+                    if (!variants.firstFrameReported && root.contentReady && wallpaperWindow.visible) {
+                        variants.firstFrameReported = true;
+                        variants.firstFrameCommitted();
+                    }
                     if (root._freezeWaitFrames === 0)
                         return;
                     if (--root._freezeWaitFrames === 0) {

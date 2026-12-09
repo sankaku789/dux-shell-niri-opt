@@ -25,6 +25,8 @@ ShellRoot {
     readonly property bool shellReady: !!Quickshell.env("NOTIFY_SOCKET") && shellCoreLoader.status === Loader.Ready && dmsShellLoader.status === Loader.Ready && DMSService.isConnected && DMSService.apiVersion >= 38
 
     property bool blurredWallpaperReady: false
+    readonly property bool deferShellUi: !!Quickshell.env("NIRI_SOCKET") && Quickshell.renderControl
+    property bool shellUiReleased: false
 
     Timer {
         id: blurredWallpaperTimer
@@ -65,8 +67,6 @@ ShellRoot {
         void IconThemeService.ready;
         // Start SNI registration even when no tray widget is visible.
         void SystemTray.items;
-        // Build the polkit agent here, outside incubation: first-touching it from a Connections target during DMSShell's async load crashed QQmlConnections::connectSignalsToMethods.
-        void PolkitService.agent;
         blurredWallpaperTimer.start();
     }
 
@@ -75,7 +75,12 @@ ShellRoot {
         asynchronous: false
 
         sourceComponent: Scope {
-            WallpaperBackground {}
+            WallpaperBackground {
+                onFirstFrameCommitted: {
+                    if (entrypoint.deferShellUi && !entrypoint.shellUiReleased)
+                        Qt.callLater(entrypoint.releaseShellUi);
+                }
+            }
             LockPlacementPreparer {}
 
             Loader {
@@ -92,10 +97,58 @@ ShellRoot {
         source: "ShellCore.qml"
     }
 
+    Lock {
+        id: sessionLock
+    }
+
+    LazyLoader {
+        id: polkitAuthModalLoader
+        active: false
+        source: "Modals/PolkitAuthModal.qml"
+        readonly property var loadedModal: item
+        onItemChanged: {
+            if (!item)
+                return;
+            PopoutService.polkitAuthModal = item;
+        }
+    }
+
+    Connections {
+        target: PolkitService.agent
+        enabled: PolkitService.polkitAvailable
+
+        function onAuthenticationRequestStarted() {
+            if (PopoutService.systemUpdatePopout?.shouldBeVisible)
+                return;
+            polkitAuthModalLoader.active = true;
+            if (polkitAuthModalLoader.loadedModal)
+                polkitAuthModalLoader.loadedModal.show();
+        }
+    }
+
+    function releaseShellUi() {
+        shellUiReleased = true;
+    }
+
+    Timer {
+        // A missing or hidden wallpaper must not hold up IPC or the rest of the UI.
+        interval: Timing.startupUiFallbackDelay
+        running: entrypoint.deferShellUi && !entrypoint.shellUiReleased
+        onTriggered: entrypoint.releaseShellUi()
+    }
+
     Loader {
         id: dmsShellLoader
+        active: !entrypoint.deferShellUi || entrypoint.shellUiReleased
         asynchronous: false
         source: "DMSShell.qml"
+    }
+
+    Connections {
+        target: dmsShellLoader.item
+        function onLockRequested() {
+            sessionLock.activate();
+        }
     }
 
     Binding {

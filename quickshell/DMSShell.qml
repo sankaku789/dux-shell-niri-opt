@@ -5,7 +5,6 @@ import Quickshell
 import qs.Common
 import qs.Modals
 import qs.Modules
-import qs.Modules.Lock
 import qs.Widgets
 import qs.Modules.OSD
 import qs.Services
@@ -82,9 +81,7 @@ Item {
         onItemChanged: PopoutService.desktopContextMenu = item
     }
 
-    Lock {
-        id: lock
-    }
+    signal lockRequested
 
     Variants {
         model: ShellLayout.realScreens
@@ -438,7 +435,7 @@ Item {
         }
 
         function onLockRequested() {
-            lock.activate();
+            root.lockRequested();
         }
     }
 
@@ -485,31 +482,6 @@ Item {
             if (!item)
                 return;
             PopoutService.qrGeneratorModal = item;
-        }
-    }
-
-    LazyLoader {
-        id: polkitAuthModalLoader
-        active: false
-        source: "Modals/PolkitAuthModal.qml"
-        readonly property var loadedModal: item
-        onItemChanged: {
-            if (!item)
-                return;
-            PopoutService.polkitAuthModal = item;
-        }
-    }
-
-    Connections {
-        target: PolkitService.agent
-        enabled: PolkitService.polkitAvailable
-
-        function onAuthenticationRequestStarted() {
-            if (PopoutService.systemUpdatePopout?.shouldBeVisible)
-                return;
-            polkitAuthModalLoader.active = true;
-            if (polkitAuthModalLoader.loadedModal)
-                polkitAuthModalLoader.loadedModal.show();
         }
     }
 
@@ -1112,7 +1084,7 @@ Item {
 
     function _lockFromPowerMenu() {
         PopoutService.closeControlCenter();
-        lock.activate();
+        root.lockRequested();
     }
 
     function _switchUserFromPowerMenu() {
